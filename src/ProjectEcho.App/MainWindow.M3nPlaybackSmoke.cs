@@ -129,8 +129,8 @@ public partial class MainWindow
             Width = 1280; Height = 930; ChangeLanguage(language, false); NavigateTo(page);
             if (page == 3) view.WorkspaceTabs.SelectedIndex = 1;
             await Render();
-            var transports = page == 5 ? new[] { PlaybackButton, PausePlaybackButton, StopPlaybackButton }.Concat(buttons).ToArray()
-                : new[] { view.PlayListeningButton, view.PauseListeningButton, view.StopListeningButton };
+            // One shared transport serves the read-only list (5) and the review page (3).
+            var transports = new[] { PlaybackButton, PausePlaybackButton, StopPlaybackButton }.Concat(buttons).ToArray();
             SaveLayoutImage(evidence, $"m3n-{page}-{language}-before-state-check.png", 1, images);
             foreach (Button button in transports)
             {

@@ -151,11 +151,14 @@ public partial class MainWindow
             SaveLayoutImage(folder, "m3d-model-versions-review-minimum-top.png", 1, images);
             view.ReviewBodyScroller.ScrollToEnd(); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render);
             M3dVersionNeed(VisibleInside(view.SaveRevisionButton, view.ReviewBodyScroller) && VisibleInside(view.ExportTextButton, view.ReviewBodyScroller) &&
-                VisibleInside(view.PlaybackPositionSlider, view) && !view.TranscriptStatusPanel.IsVisible && view.EditBox.Text == draftA,
+                VisibleInside(ReplayPositionSlider, (FrameworkElement)Content) && !view.TranscriptStatusPanel.IsVisible && view.EditBox.Text == draftA,
                 "最小窗口滚动后无法操作校订/导出，播放器被裁切，已删除的状态栏复现，或草稿丢失。");
             SaveLayoutImage(folder, "m3d-model-versions-review-minimum-bottom.png", 1, images);
+            // The listening-version selector now sits with text export; the transport is shared by the replay list and the review page.
+            NavigateTo(2); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render);
+            M3dVersionNeed(VisibleInside(ReplayRevisionBox, this), "最小窗口导出页的字幕版本选择器超出窗口。");
             NavigateTo(5); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render);
-            M3dVersionNeed(VisibleInside(ReplayRevisionBox, this) && VisibleInside(ReplayPlayerBar, this), "最小窗口回听版本选择器或播放器超出窗口。");
+            M3dVersionNeed(VisibleInside(ReplayPlayerBar, this), "最小窗口播放器超出窗口。");
             SaveLayoutImage(folder, "m3d-model-versions-replay-minimum.png", 1, images);
             var minimumWindow = new { Width = ActualWidth, Height = ActualHeight };
             return new

@@ -17,7 +17,7 @@ public partial class MainWindow
             ClearValidationIssues(ModeBox, SourceBox, EndpointBox, SelectionPanel);
             if (initialized) RefreshRecordingValidationMessage();
         };
-        foreach (var field in new[] { SourceBox, EndpointBox, MicBox })
+        foreach (var field in new System.Windows.Controls.Primitives.Selector[] { SourceBox, EndpointBox, MicBox })
             field.SelectionChanged += (_, _) => { ClearValidationIssue(SelectionPanel); RefreshRecordingValidationMessage(); };
     }
 

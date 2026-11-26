@@ -58,8 +58,10 @@ public partial class MainWindow : Window
         levelPreviewNativeEnabled = enumerateSourcesOnLoad;
         UiText.SetLanguage(enumerateSourcesOnLoad ? ReadInterfaceLanguage() : "zh-CN");
         InitializeComponent();
+        if (enumerateSourcesOnLoad) RestoreAppearance();
         dataRoot = InitializeDataRoot(enumerateSourcesOnLoad, dataRootPreferencePathOverride);
         InitializeTranscription();
+        MeetingTabs.SelectedIndex = 3; // A meeting opens on listen and review.
         InitializeReplay();
         InitializeRecordingValidation();
         InitializeLevelMeterDisplay();
@@ -114,7 +116,7 @@ public partial class MainWindow : Window
                 string.Join(Environment.NewLine, snapshot.Warnings));
         }
         catch (Exception ex) { SetStatus(UiText.T("来源枚举失败（未采集）：") + ex.Message); }
-        finally { refreshing = false; RefreshButton.IsEnabled = true; UpdateControls(); }
+        finally { refreshing = false; RefreshButton.IsEnabled = true; ApplySourceFilter(); UpdateControls(); }
     }
 
     private CaptureOptions OptionsForCurrentSelection(bool trial = false)
@@ -188,6 +190,8 @@ public partial class MainWindow : Window
         ScopeText.Text = scope + UiText.F($"\n独立 mic：{micDescription}") +
             (!editable && fixedMicrophoneName is not null ? UiText.F($"；固定设备：{fixedMicrophoneName}") : "");
         SessionStateText.Text = StateDescription() + (elapsedUs > 0 ? $" · {FormatElapsed(elapsedUs)}" : "");
+        UpdateRecorderPanel();
+        UpdateMeetingEmptyState();
         UpdateRecordingIndicator();
         UpdateLevelPreview();
     }

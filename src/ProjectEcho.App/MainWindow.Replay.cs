@@ -412,8 +412,17 @@ public partial class MainWindow
 
     private void ReplayShortcut_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None || !ReplayWorkspace.IsVisible ||
-            WindowCloseRequested || deletingMeeting || !SessionRules.CanPlayback(state)) return;
+        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None || WindowCloseRequested || deletingMeeting || !SessionRules.CanPlayback(state)) return;
+        if (!ReplayWorkspace.IsVisible)
+        {
+            // Review page: the list keeps Up/Down for its own selection; Left/Right seek five seconds
+            // unless the key belongs to a text field or pop-up.
+            if (e.Key is not (Key.Left or Key.Right) || !playbackOpened || !ReplayPlayerBar.IsVisible) return;
+            for (DependencyObject? origin = e.OriginalSource as DependencyObject; origin is not null;
+                 origin = origin is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(origin) : LogicalTreeHelper.GetParent(origin))
+                if (origin is System.Windows.Controls.Primitives.TextBoxBase or ComboBox or ComboBoxItem or PasswordBox or Slider) return;
+            SkipPlaybackBy(e.Key == Key.Left ? -5 : 5); e.Handled = true; return;
+        }
         for (DependencyObject? target = e.OriginalSource as DependencyObject; target is not null;)
         {
             if (target is System.Windows.Controls.Primitives.TextBoxBase or ComboBox or ComboBoxItem or PasswordBox) return;
@@ -486,6 +495,36 @@ public partial class MainWindow
         return displayLastMs;
     }
 
+    private TranscriptRow[] reviewPlayingRows = [];
+    private long reviewPlayingFromMs = long.MaxValue, reviewPlayingUntilMs;
+    private object? reviewPlayingItems;
+
+    // Review page only: highlight the cue being heard without touching the selection, which belongs to editing.
+    private void FollowReviewPlayback(double milliseconds)
+    {
+        if (transcriptionView is not { } view) return;
+        bool active = playbackOpened && MainTabs.SelectedIndex == 1 && MeetingTabs.SelectedIndex == 3 &&
+            view.WorkspaceTabs.SelectedIndex == 1 && mixedPath is not null &&
+            string.Equals(player.Source?.LocalPath, Path.GetFullPath(mixedPath), StringComparison.OrdinalIgnoreCase);
+        if (!active)
+        {
+            foreach (var row in reviewPlayingRows) row.IsPlaying = false;
+            reviewPlayingRows = []; reviewPlayingItems = null; reviewPlayingFromMs = long.MaxValue;
+            return;
+        }
+        long position = (long)milliseconds;
+        if (ReferenceEquals(reviewPlayingItems, view.SegmentsBox.ItemsSource) && position >= reviewPlayingFromMs && position < reviewPlayingUntilMs) return;
+        var rows = view.SegmentsBox.Items.OfType<TranscriptRow>()
+            .Where(row => string.Equals(row.Directory, selectedMeetingDirectory, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var playing = rows.Where(row => row.Segment.StartMs <= position && row.Segment.EndMs > position).ToArray();
+        reviewPlayingItems = view.SegmentsBox.ItemsSource; reviewPlayingFromMs = position;
+        reviewPlayingUntilMs = rows.SelectMany(row => new[] { row.Segment.StartMs ?? 0, row.Segment.EndMs ?? 0 })
+            .Where(boundary => boundary > position).DefaultIfEmpty(long.MaxValue).Min();
+        foreach (var row in reviewPlayingRows.Except(playing)) row.IsPlaying = false;
+        foreach (var row in playing) row.IsPlaying = true;
+        reviewPlayingRows = playing;
+    }
+
     private void InvalidateReplaySubtitleFollow()
     {
         keepPausedReplaySelection = false;
@@ -523,6 +562,7 @@ public partial class MainWindow
         string time = $"{TimelineTimestamp.FromMilliseconds((long)milliseconds)} / {TimelineTimestamp.FromMilliseconds(duration)}";
         if (ReplayTimeText.Text != time) ReplayTimeText.Text = time;
         if (transcriptionView is { } transcript && transcript.PlaybackTimeText.Text != time) transcript.PlaybackTimeText.Text = time;
+        FollowReviewPlayback(milliseconds);
         if (MainTabs.SelectedIndex != 1 || MeetingTabs.SelectedIndex != 2) return;
         var media = playbackOpened ? player.Source?.LocalPath : null;
         long position = (long)milliseconds;

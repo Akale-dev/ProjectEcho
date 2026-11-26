@@ -87,7 +87,7 @@ public partial class MainWindow
                 await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
                 view.ReviewBodyScroller.ScrollToEnd(); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
                 Need(!view.TranscriptStatusPanel.IsVisible && view.StartTimestampBox.ActualWidth == 118 &&
-                    view.SubtitleEditorGrid.ColumnDefinitions[0].ActualWidth == 160 &&
+                    view.SubtitleEditorGrid.ColumnDefinitions[0].ActualWidth >= 118 && view.EndTimestampBox.ActualWidth == 118 &&
                     view.StartTimestampBox.CentisecondsBox.ActualWidth >= 15, "Fixed fields widened the original editor or were clipped.");
                 SaveLayoutImage(evidence, "fixed-time-" + language + ".png", 1, images);
             }

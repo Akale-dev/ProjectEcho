@@ -69,5 +69,6 @@ public partial class MainWindow
         MeetingCountText.Text = UiText.F($"{directories.Length} 场会议") + (LibraryFilterActive ? UiText.T(" · 已筛选") : "");
         LibraryFilterButton.ToolTip = UiText.T(LibraryFilterActive ? "筛选和排序会议（已筛选）" : "筛选和排序会议");
         RecoveryStatus.Text = UiText.F($"已通过 SQLite 列出 {directories.Length} 场会议；未读取音频。请选择要检查的一场。");
+        UpdateMeetingEmptyState();
     }
 }

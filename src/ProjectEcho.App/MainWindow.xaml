@@ -1,324 +1,667 @@
 <Window x:Class="ProjectEcho.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:ProjectEcho.App"
-        Title="{DynamicResource Loc7BFE52CB2EECC22F}" Icon="Assets/ProjectEcho.ico" Width="1280" Height="930" MinWidth="960" MinHeight="640" WindowStartupLocation="CenterScreen" Closing="Window_Closing" PreviewKeyDown="ReplayShortcut_KeyDown"
-        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" Foreground="{DynamicResource TextBrush}" Background="{DynamicResource CanvasBrush}" UseLayoutRounding="True">
+        Title="{DynamicResource Loc7BFE52CB2EECC22F}" Icon="Assets/ProjectEcho.ico" Width="1280" Height="720" MinWidth="960" MinHeight="640" WindowStartupLocation="CenterScreen" Closing="Window_Closing" PreviewKeyDown="ReplayShortcut_KeyDown" StateChanged="Window_StateChanged"
+        FontFamily="{DynamicResource AppFontFamily}" FontSize="13" Foreground="{DynamicResource TextBrush}" Background="{DynamicResource CanvasBrush}" UseLayoutRounding="True">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="1" CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
   <Window.Resources>
-    <Style x:Key="ContinuousAudioMeter" TargetType="ProgressBar">
-      <Setter Property="Background" Value="{DynamicResource LineBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
-      <Setter Property="UseLayoutRounding" Value="False"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ProgressBar">
-        <Border Background="{TemplateBinding Background}" CornerRadius="4" ClipToBounds="True">
-          <Grid x:Name="PART_Track"><Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="4"/></Grid>
-        </Border>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="MicImageButton" TargetType="Button">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="MicChrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="12" RenderTransformOrigin="0.5,0.5">
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    <!-- Selectable source row: radio mark, name, identity detail and an activity mark for sessions that are sounding. -->
+    <Style x:Key="SourceRow" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+      <Setter Property="MinHeight" Value="40"/><Setter Property="ToolTip" Value="{Binding DisplayName}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="RowChrome" Padding="8,0" Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" CornerRadius="8" MinHeight="{TemplateBinding MinHeight}">
+          <DockPanel LastChildFill="True">
+            <Grid DockPanel.Dock="Left" Width="15" Height="15" Margin="0,0,10,0" VerticalAlignment="Center">
+              <Ellipse x:Name="Radio" Fill="{DynamicResource SurfaceBrush}" Stroke="{DynamicResource ControlBorderBrush}" StrokeThickness="1"/>
+              <Ellipse x:Name="RadioDot" Width="5" Height="5" Fill="#FFFFFF" Visibility="Collapsed"/>
+            </Grid>
+            <StackPanel x:Name="Activity" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,2,0" Visibility="Collapsed">
+              <Rectangle Width="3" Height="6" RadiusX="1" RadiusY="1" Fill="{DynamicResource OkBrush}" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
+              <Rectangle Width="3" Height="12" RadiusX="1" RadiusY="1" Fill="{DynamicResource OkBrush}" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
+              <Rectangle Width="3" Height="8" RadiusX="1" RadiusY="1" Fill="{DynamicResource OkBrush}" VerticalAlignment="Bottom"/>
+            </StackPanel>
+            <TextBlock DockPanel.Dock="Left" Text="{Binding Root.Name}" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+              <TextBlock.Text><MultiBinding StringFormat="PID {0} · {1}"><Binding Path="Root.ProcessId"/><Binding Path="EndpointName"/></MultiBinding></TextBlock.Text>
+            </TextBlock>
+          </DockPanel>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="MicChrome" Property="Background" Value="{DynamicResource AccentSoftBrush}"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="MicChrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="MicChrome" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.92" ScaleY="0.92"/></Setter.Value></Setter><Setter TargetName="MicChrome" Property="Opacity" Value="0.76"/></Trigger>
+          <DataTrigger Binding="{Binding SessionState}" Value="AudioSessionStateActive"><Setter TargetName="Activity" Property="Visibility" Value="Visible"/></DataTrigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="RowChrome" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
+          <Trigger Property="IsSelected" Value="True">
+            <Setter TargetName="RowChrome" Property="Background" Value="{DynamicResource SoftFillBrush}"/>
+            <Setter TargetName="Radio" Property="Fill" Value="{DynamicResource AccentBrush}"/><Setter TargetName="Radio" Property="Stroke" Value="{DynamicResource AccentBrush}"/>
+            <Setter TargetName="RadioDot" Property="Visibility" Value="Visible"/>
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="RowChrome" Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="DeviceRow" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+      <Setter Property="MinHeight" Value="42"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="RowChrome" Padding="8,0" Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" CornerRadius="8" MinHeight="{TemplateBinding MinHeight}">
+          <DockPanel LastChildFill="True">
+            <Grid DockPanel.Dock="Left" Width="15" Height="15" Margin="0,0,10,0" VerticalAlignment="Center">
+              <Ellipse x:Name="Radio" Fill="{DynamicResource SurfaceBrush}" Stroke="{DynamicResource ControlBorderBrush}" StrokeThickness="1"/>
+              <Ellipse x:Name="RadioDot" Width="5" Height="5" Fill="#FFFFFF" Visibility="Collapsed"/>
+            </Grid>
+            <Path DockPanel.Dock="Left" Data="{StaticResource IconSpeaker}" Style="{StaticResource Icon}" Stroke="{DynamicResource MutedBrush}" Margin="0,0,10,0"/>
+            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          </DockPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="RowChrome" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
+          <Trigger Property="IsSelected" Value="True">
+            <Setter TargetName="RowChrome" Property="Background" Value="{DynamicResource SoftFillBrush}"/>
+            <Setter TargetName="Radio" Property="Fill" Value="{DynamicResource AccentBrush}"/><Setter TargetName="Radio" Property="Stroke" Value="{DynamicResource AccentBrush}"/>
+            <Setter TargetName="RadioDot" Property="Visibility" Value="Visible"/>
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="RowChrome" Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <!-- The microphone control keeps its Button semantics; the two named children are the off and on drawings. -->
+    <Style x:Key="MicImageButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Width" Value="36"/><Setter Property="Height" Value="22"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Grid x:Name="MicChrome" Background="Transparent">
+          <ContentPresenter/>
+          <Border x:Name="FocusRing" BorderBrush="{DynamicResource TextBrush}" BorderThickness="1.5" CornerRadius="11" Visibility="Collapsed"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="MicChrome" Property="Opacity" Value="0.76"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="MicChrome" Property="Opacity" Value="0.4"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <!-- Toolbar status capsule. Ui.State is set next to the existing recording-indicator logic. -->
+    <Style x:Key="SessionPill" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="{DynamicResource SidebarSelectedBrush}"/><Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Height" Value="28"/><Setter Property="Padding" Value="12,0"/><Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="local:Ui.Radius" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Style.Triggers>
+        <Trigger Property="local:Ui.State" Value="recording"><Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/><Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/></Trigger>
+        <Trigger Property="local:Ui.State" Value="paused"><Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/><Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/></Trigger>
+        <Trigger Property="local:Ui.State" Value="pending"><Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/><Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/></Trigger>
+      </Style.Triggers>
+    </Style>
   </Window.Resources>
-  <Grid Background="{DynamicResource CanvasBrush}">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="246"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border Background="{DynamicResource SidebarBrush}">
-      <DockPanel LastChildFill="True" Margin="14,0">
-        <StackPanel DockPanel.Dock="Top" Margin="0,25,0,20">
-          <StackPanel x:Name="BrandHeaderPanel" Orientation="Horizontal" Margin="-9,0,0,0">
-            <!-- Native vector geometry from Assets/ProjectEcho.svg stays sharp at every display scale. -->
-            <Image x:Name="BrandLogo" Width="34" Height="34" Margin="0,0,8,0" VerticalAlignment="Center">
-              <Image.Source><DrawingImage><DrawingImage.Drawing><DrawingGroup>
-                <GeometryDrawing Brush="Transparent"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,256,256"/></GeometryDrawing.Geometry></GeometryDrawing>
-                <GeometryDrawing Brush="#153d49"><GeometryDrawing.Geometry><RectangleGeometry Rect="8,8,240,240" RadiusX="56" RadiusY="56"/></GeometryDrawing.Geometry></GeometryDrawing>
-                <GeometryDrawing Geometry="M64,110 V146 M96,79 V177 M128,99 V157"><GeometryDrawing.Pen><Pen Brush="#f6fafb" Thickness="18" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
-                <GeometryDrawing Geometry="M159,95 Q189,128 159,161 M183,73 Q233,128 183,183"><GeometryDrawing.Pen><Pen Brush="#73d9c5" Thickness="13" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
-                <GeometryDrawing Brush="#f07772"><GeometryDrawing.Geometry><EllipseGeometry Center="192,48" RadiusX="12" RadiusY="12"/></GeometryDrawing.Geometry></GeometryDrawing>
-              </DrawingGroup></DrawingImage.Drawing></DrawingImage></Image.Source>
-            </Image>
-            <TextBlock x:Name="BrandNameText" Text="ProjectEcho" Foreground="{DynamicResource SidebarTextBrush}" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center"/>
-            <TextBlock x:Name="ApplicationVersionText" Text="Ver. M3P Lite" Foreground="{DynamicResource SidebarTextBrush}" FontSize="10" Margin="6,0,0,4" VerticalAlignment="Bottom"/>
+  <Grid x:Name="RootGrid" Background="{DynamicResource CanvasBrush}">
+    <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+    <!-- Unified toolbar: brand, centred navigation, session status, settings and window buttons. -->
+    <Border x:Name="PageHeader" Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource ToolbarLineBrush}" BorderThickness="0,0,0,1">
+      <Grid>
+        <StackPanel x:Name="BrandHeaderPanel" Orientation="Horizontal" HorizontalAlignment="Left" Margin="14,0,0,0">
+          <!-- Native vector geometry from Assets/ProjectEcho.svg stays sharp at every display scale. -->
+          <Image x:Name="BrandLogo" Width="20" Height="20" VerticalAlignment="Center">
+            <Image.Source><DrawingImage><DrawingImage.Drawing><DrawingGroup>
+              <GeometryDrawing Brush="Transparent"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,256,256"/></GeometryDrawing.Geometry></GeometryDrawing>
+              <GeometryDrawing Brush="#141413"><GeometryDrawing.Geometry><RectangleGeometry Rect="8,8,240,240" RadiusX="60" RadiusY="60"/></GeometryDrawing.Geometry></GeometryDrawing>
+              <GeometryDrawing Geometry="M64,110 V146 M96,79 V177 M128,99 V157"><GeometryDrawing.Pen><Pen Brush="#FAF9F5" Thickness="18" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+              <GeometryDrawing Geometry="M159,95 Q189,128 159,161 M183,73 Q233,128 183,183"><GeometryDrawing.Pen><Pen Brush="#D97757" Thickness="13" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+              <GeometryDrawing Brush="#D97757"><GeometryDrawing.Geometry><EllipseGeometry Center="192,48" RadiusX="12" RadiusY="12"/></GeometryDrawing.Geometry></GeometryDrawing>
+            </DrawingGroup></DrawingImage.Drawing></DrawingImage></Image.Source>
+          </Image>
+          <TextBlock x:Name="BrandNameText" Text="ProjectEcho" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="ApplicationVersionText" Text="Ver. M3P Lite" Foreground="{DynamicResource FaintBrush}" FontSize="10.5" Margin="8,2,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+
+        <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource SidebarSelectedBrush}" CornerRadius="8" Padding="1,2" WindowChrome.IsHitTestVisibleInChrome="True">
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="RecordNavigationButton" Tag="0" Click="Navigate_Click" Style="{StaticResource NavSegment}">
+              <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="RecordingIndicator" Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <TextBlock x:Name="PausedRecordingIndicator" Text="Ⅱ" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" Visibility="Collapsed"/>
+                <TextBlock Text="{DynamicResource LocEF28216629BE020B}"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="LibraryNavigationButton" Content="{DynamicResource LocE71C69B8F1B8A544}" Click="LibraryNavigation_Click" Style="{StaticResource NavSegment}"/>
           </StackPanel>
-          <TextBlock Text="{DynamicResource Loc635D0DE93BFCA011}" Foreground="{DynamicResource SidebarTextBrush}" FontSize="11" Margin="0,6,0,0"/>
-        </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,18">
-          <Button x:Name="SettingsNavigationButton" Content="{DynamicResource Loc4BB8E3925A7F3CF7}" Tag="4" Click="Navigate_Click" Style="{StaticResource SidebarButton}"/>
-          <Button x:Name="LanguageButton" Content="EN/中" Click="Language_Click" Style="{StaticResource SidebarButton}" BorderBrush="{DynamicResource SidebarTextBrush}" BorderThickness="1" HorizontalAlignment="Left" Padding="11,7" AutomationProperties.Name="{DynamicResource Loc3D13868593AE4EEB}"/>
-        </StackPanel>
-        <Grid>
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <Button x:Name="RecordNavigationButton" Tag="0" Click="Navigate_Click" Style="{StaticResource SidebarButton}">
-            <StackPanel Orientation="Horizontal"><TextBlock Text="{DynamicResource Loc0618BD76C08BA6C8}"/><Ellipse x:Name="RecordingIndicator" Width="9" Height="9" Fill="{DynamicResource DangerBrush}" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/><TextBlock x:Name="PausedRecordingIndicator" Text="Ⅱ" FontWeight="Bold" Foreground="#E6AE57" Margin="10,0,0,0" Visibility="Collapsed"/></StackPanel>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="SessionStatePill" Tag="0" Click="Navigate_Click" Style="{StaticResource SessionPill}" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{Binding Text, ElementName=ScopeText}">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="SessionStateDot" Width="9" Height="9" Fill="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+              <TextBlock x:Name="SessionStateText" Text="{DynamicResource LocCF18C781FC8B253F}" TextWrapping="NoWrap"/>
+            </StackPanel>
           </Button>
-          <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-            <Button x:Name="LibraryNavigationButton" Content="{DynamicResource LocCD2289B3D6AF004C}" Click="LibraryNavigation_Click" Style="{StaticResource SidebarButton}"/>
-            <Button x:Name="LibraryFilterButton" Grid.Column="1" Click="LibraryFilter_Click" ToolTip="{DynamicResource LocFD380E22B7DC519A}" AutomationProperties.Name="{DynamicResource LocFD380E22B7DC519A}" Padding="9" Margin="0,0,0,4" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource SidebarTextBrush}"><Path Data="M 1 2 H 17 L 11 9 V 15 L 7 18 V 9 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" Width="18" Height="18" Stretch="Uniform"/></Button>
-          </Grid>
-          <Grid x:Name="LibraryListPanel" Grid.Row="2" Margin="0,4,0,10">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <DockPanel Margin="10,0,4,6"><Button DockPanel.Dock="Right" Content="{DynamicResource LocAEE88743413144A2}" Click="RefreshRecovery_Click" Padding="8,3" MinHeight="25" FontSize="11"/><TextBlock x:Name="MeetingCountText" Text="{DynamicResource LocBF8AF41399871F19}" Foreground="{DynamicResource SidebarTextBrush}" FontSize="11" VerticalAlignment="Center"/></DockPanel>
-            <ListBox x:Name="RecoveryBox" Grid.Row="1" SelectionChanged="RecoverySelection_Changed" Background="Transparent" BorderThickness="0" PreviewKeyDown="MeetingNavigation_KeyDown" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{DynamicResource Loc9F0FB75241BA2F2F}">
-              <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource NavigationItem}"><EventSetter Event="PreviewMouseLeftButtonUp" Handler="MeetingNavigation_Click"/></Style></ListBox.ItemContainerStyle>
-              <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="28"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel><TextBlock Text="{Binding DateLabel}" FontSize="10" Opacity="0.7" Margin="0,0,0,5"/><TextBlock Text="{Binding Name}" FontSize="12" MaxHeight="40" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding DetailLabel}" FontSize="10" Opacity="0.7" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/></StackPanel><Button Grid.Column="1" Content="⋮" Click="MeetingMenu_Click" FontSize="21" Padding="3,0" Margin="3,0,0,0" VerticalAlignment="Top" Background="Transparent" BorderThickness="0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" ToolTip="{DynamicResource LocEEE9407E608E8036}" AutomationProperties.Name="{DynamicResource LocEEE9407E608E8036}"/>
-                <Button x:Name="RecognitionMeetingButton" Grid.Row="1" Grid.ColumnSpan="2" Content="{DynamicResource Loc09F0210AF5EAB2F9}" Click="RecognitionMeeting_Click" HorizontalAlignment="Right" Padding="4,3" MinHeight="22" FontSize="10" Margin="0,4,0,0" Background="Transparent" BorderThickness="0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}">
-                  <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsRecognizing}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger><Trigger Property="IsVisible" Value="True"><Trigger.EnterActions><BeginStoryboard x:Name="RecognitionPulse"><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.4" Duration="0:0:0.65" AutoReverse="True" RepeatBehavior="Forever"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="RecognitionPulse"/></Trigger.ExitActions></Trigger></Style.Triggers></Style></Button.Style>
-                </Button>
-              </Grid></DataTemplate></ListBox.ItemTemplate>
-            </ListBox>
-          </Grid>
-          <Button x:Name="ImportAudioButton" Grid.Row="3" Content="{DynamicResource Loc6FE9EDA8B9AE5DB3}" Click="ImportAudio_Click" Style="{StaticResource SidebarButton}" ToolTip="{DynamicResource LocC8B7DD45C0E87485}"/>
-        </Grid>
-      </DockPanel>
-    </Border>
-    <Grid Grid.Column="1">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Border x:Name="PageHeader" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,10">
-        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <StackPanel><TextBlock x:Name="PageContextText" Text="{DynamicResource LocE71C69B8F1B8A544}" FontWeight="SemiBold" FontSize="18"/>
-            <TextBlock x:Name="ScopeText" Height="44" Margin="0,5,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontSize="11" Foreground="{DynamicResource MutedBrush}" AutomationProperties.Name="{DynamicResource LocD3201D660DC44A46}">
-              <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=MainTabs}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-            </TextBlock>
+          <Button x:Name="SettingsNavigationButton" Tag="4" Click="Navigate_Click" Style="{StaticResource IconButton}" Width="30" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{DynamicResource Loc7C6ECD5F2448788D}" AutomationProperties.Name="{DynamicResource Loc7C6ECD5F2448788D}">
+            <Path Data="{StaticResource IconSettings}" Style="{StaticResource Icon}" Width="16" Height="16"/>
+          </Button>
+          <StackPanel Orientation="Horizontal" Margin="8,0,0,0" WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button x:Name="MinimizeButton" Click="Minimize_Click" Style="{StaticResource CaptionButton}" AutomationProperties.Name="{DynamicResource LocAC29E57A46F41C30}"><Path Data="{StaticResource IconMinimize}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1" Width="10" Height="10"/></Button>
+            <Button x:Name="MaximizeButton" Click="Maximize_Click" Style="{StaticResource CaptionButton}" AutomationProperties.Name="{DynamicResource Loc82C4AA13B7CA109E}"><Path x:Name="MaximizeIcon" Data="{StaticResource IconMaximize}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1" Width="10" Height="10"/></Button>
+            <Button x:Name="CloseButton" Click="CloseWindow_Click" Style="{StaticResource CaptionButton}" AutomationProperties.Name="{DynamicResource Loc3FD47EDCE45B3603}"><Path Data="{StaticResource IconClose}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1" Width="10" Height="10"/></Button>
           </StackPanel>
-          <Button Grid.Column="1" Tag="0" Click="Navigate_Click" Background="{DynamicResource AccentSoftBrush}" BorderThickness="0" Margin="16,0,0,0" VerticalAlignment="Center" ToolTip="{DynamicResource LocF0776E2F565CE188}"><TextBlock x:Name="SessionStateText" Text="{DynamicResource LocCF18C781FC8B253F}" FontWeight="SemiBold"/></Button>
-        </Grid>
-      </Border>
-      <TabControl x:Name="MainTabs" Grid.Row="1" SelectedIndex="1" BorderThickness="0" Background="Transparent">
-        <TabControl.Template><ControlTemplate TargetType="TabControl"><ContentPresenter ContentSource="SelectedContent"/></ControlTemplate></TabControl.Template>
-        <TabItem Header="{DynamicResource LocEF28216629BE020B}">
-
-          <ScrollViewer x:Name="RecordingScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="26,12,26,8">
-            <StackPanel>
-              <Border Style="{StaticResource Card}" Padding="20,10" Margin="0,0,0,12">
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
-                  <Label Target="{Binding ElementName=TitleBox}" Content="{DynamicResource Loc04179D12D8BAFBFB}" Padding="0" Margin="0,0,12,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                  <TextBox x:Name="TitleBox" Grid.Column="1" Margin="0,0,18,0" ToolTip="{DynamicResource LocF5623371EAE9111A}"/>
-                  <TextBlock Grid.Column="2" Text="{DynamicResource Loc79F326BE4409D51F}" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                  <TextBox Grid.Column="3" Text="{DynamicResource Loc54B89F901274588B}" IsReadOnly="True" IsTabStop="False"/>
-                </Grid>
-              </Border>
-              <Border x:Name="RecordingSourceCard" Style="{StaticResource Card}" Padding="20,12" Margin="0,0,0,12">
-                <StackPanel x:Name="SelectionPanel">
-                  <TextBlock x:Name="RecordingValidationText" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" Margin="0,0,0,12"/>
-                  <DockPanel><Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="{DynamicResource Loc2B6272BB04B3A5A3}" Click="Refresh_Click" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0"/><TextBlock Text="{DynamicResource LocE502AF78A8DA80A4}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Margin="0"/></DockPanel>
-                  <Grid Margin="0,4,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="0.9*"/></Grid.ColumnDefinitions>
-                  <StackPanel Margin="0,0,22,0">
-                  <TextBlock Text="{DynamicResource Loc743F043BA24F457C}" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
-                  <ComboBox x:Name="ModeBox" SelectionChanged="Selection_Changed" SelectedIndex="0" Margin="0,0,0,5" AutomationProperties.Name="{DynamicResource Loc743F043BA24F457C}"><ComboBoxItem Content="{DynamicResource Loc76510BD2B05A0977}"/><ComboBoxItem Content="{DynamicResource Loc391FABD66BBD71BE}"/></ComboBox>
-                  <TextBlock Text="{DynamicResource Loc7C31A57F602D90AA}" Style="{StaticResource FieldLabel}" Margin="0,4,0,4"/>
-                  <ComboBox x:Name="SourceBox" SelectionChanged="Selection_Changed" Margin="0,0,0,4" AutomationProperties.Name="{DynamicResource Loc9C08AAEADF48A956}"/>
-                  <TextBlock Text="{DynamicResource Loc271043CBB4629304}" Style="{StaticResource MutedText}" FontSize="11"/>
-                  <StackPanel>
-                    <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
-                    <TextBlock Text="{DynamicResource Loc7F6BEED079BF7BBB}" Style="{StaticResource FieldLabel}"/>
-                    <ComboBox x:Name="EndpointBox" SelectionChanged="Selection_Changed" AutomationProperties.Name="{DynamicResource LocAD213FDA4F54BD10}"/>
-                    <TextBlock x:Name="EndpointScopeNotice" Text="{DynamicResource Loc21DFB0C9D65FF40D}" Style="{StaticResource MutedText}" FontSize="11"/>
-                  </StackPanel>
-                  </StackPanel>
-                  <Border Grid.Column="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
-                    <StackPanel>
-                      <TextBlock Text="{DynamicResource Loc1194C6FC0178CAE5}" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-                      <ComboBox x:Name="MicBox" SelectionChanged="Selection_Changed" Margin="0,0,0,4" AutomationProperties.Name="{DynamicResource LocDCBA738A58AAA9E4}"/>
-                      <TextBlock x:Name="MicStateText" Height="34" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-                      <Grid Margin="0,0,0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                      <StackPanel x:Name="MicButtonPanel" HorizontalAlignment="Center" Margin="0,0,12,0">
-                        <Button x:Name="MicControlButton" Click="MicControl_Click" Width="76" Height="76" HorizontalAlignment="Center" Margin="0" Style="{StaticResource MicImageButton}">
-                          <Grid Width="64" Height="64">
-                            <Image x:Name="MicIconBody" Source="Assets/MicOn-M3H.png" Width="64" Height="64" Stretch="Uniform" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
-                            <Image x:Name="MicOffMark" Source="Assets/MicOff-M3H.png" Width="64" Height="64" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                          </Grid>
-                        </Button>
-                      </StackPanel>
-                      <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{DynamicResource Loc54A596C71062AF24}" Style="{StaticResource MutedText}" FontSize="11" LineHeight="17"/>
-                      <TextBlock x:Name="MicCaptionText" Grid.Row="1" Grid.ColumnSpan="2" Text="本机Mic录音" HorizontalAlignment="Left" FontWeight="SemiBold" Margin="0,2,0,0"/>
-                      </Grid>
-                    </StackPanel>
-                  </Border>
-                  </Grid>
-                </StackPanel>
-              </Border>
-              <Border x:Name="RecordingStateCard" Style="{StaticResource Card}" Padding="20,25" Margin="0,0,0,12">
-                <StackPanel>
-                  <TextBlock Text="{DynamicResource Loc78537E7B9D4AACA2}" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
-                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <TextBlock Text="{DynamicResource Loc43609004C706F5AB}" VerticalAlignment="Center"/><ProgressBar x:Name="RemoteLevel" Grid.Column="1" Height="8" Maximum="1" Style="{StaticResource ContinuousAudioMeter}"/><TextBlock x:Name="RemoteHealth" Grid.Column="2" Margin="16,0,0,0" Text="{DynamicResource LocAE564FD93377DF84}" FontSize="12"/>
-                    <TextBlock Grid.Row="1" Text="{DynamicResource Loc1194C6FC0178CAE5}" VerticalAlignment="Center" Margin="0,8,0,0"/><ProgressBar x:Name="MicLevel" Grid.Row="1" Grid.Column="1" Height="8" Maximum="1" Style="{StaticResource ContinuousAudioMeter}" Margin="0,8,0,0"/><TextBlock x:Name="MicHealth" Grid.Row="1" Grid.Column="2" Margin="16,8,0,0" Text="{DynamicResource LocE18FFB1C55FE4A34}" FontSize="12"/>
-                  </Grid>
-                  <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="ConnectionText" Margin="0,0,16,0" Text="{DynamicResource Loc29CF442F466DF84E}" Style="{StaticResource MutedText}"/>
-                    <TextBlock x:Name="StorageText" Grid.Column="1" Text="{DynamicResource LocA751DD12EE53642D}" Style="{StaticResource MutedText}"/>
-                  </Grid>
-                </StackPanel>
-              </Border>
-              <Border x:Name="RecordingProcessingCard" Style="{StaticResource Card}" Padding="20,14" Margin="0,0,0,8">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <TextBlock x:Name="RecordingProcessingHeading" Style="{StaticResource SectionTitle}" Margin="0,0,12,0"/>
-                    <TextBlock x:Name="RecordingProcessingMeetingText" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                  </DockPanel>
-                  <TextBox x:Name="RecordingProcessingStatus" IsReadOnly="True" TextWrapping="Wrap" MinHeight="76" MaxHeight="100" VerticalScrollBarVisibility="Auto"/>
-                </StackPanel>
-              </Border>
-            </StackPanel>
-          </ScrollViewer>
-
-        </TabItem>
-        <TabItem Header="{DynamicResource LocE71C69B8F1B8A544}">
-          <Grid Margin="22,20,22,14">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <TextBlock x:Name="SelectedMeetingText" Text="{DynamicResource LocDAB87FACF68EBB8D}" FontSize="24" FontWeight="SemiBold" MaxHeight="64" TextTrimming="CharacterEllipsis" Margin="0,0,0,12"/>
-            <TabControl x:Name="MeetingTabs" Grid.Row="1" Padding="0" SelectionChanged="MeetingTabs_SelectionChanged" Background="Transparent">
-              <TabItem Header="{DynamicResource Loc2ED7A7DC7C24088A}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20"><StackPanel>
-                  <StackPanel x:Name="RecoveryPanel">
-                    <TextBlock Text="{DynamicResource Loc0F062E752DE69D87}" Style="{StaticResource SectionTitle}"/>
-                    <TextBlock x:Name="MeetingMetadataText" Text="{DynamicResource Loc153B06E16B921449}" Style="{StaticResource MutedText}"/>
-                    <TextBlock x:Name="MeetingDurationText" FontWeight="SemiBold" Margin="0,12,0,0" TextWrapping="Wrap"/>
-                    <TextBlock Text="{DynamicResource LocC3405F8C7D9D392A}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="FiledTitleBox"/>
-                    <TextBlock Text="{DynamicResource Loc79F326BE4409D51F}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="FiledProjectBox" Text="{DynamicResource Loc54B89F901274588B}"/>
-                    <WrapPanel Margin="0,16,0,12"><Button x:Name="FileMeetingButton" Content="{DynamicResource LocDF773B41EF8AA5AC}" Click="FileMeeting_Click" IsEnabled="False"/><Button Content="{DynamicResource Loc6CDB43B3F37F8618}" Click="OpenRecordingFolder_Click"/></WrapPanel>
-                    <Expander Header="{DynamicResource LocE55D57E14BA60DE0}"><StackPanel Margin="0,12,0,0">
-                      <TextBlock Text="{DynamicResource LocBF8CC267C96F9314}" Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
-                      <WrapPanel><Button x:Name="InspectRecoveryButton" Content="{DynamicResource LocA8EC6EEBAFD288F3}" Click="InspectRecovery_Click" IsEnabled="False"/><Button x:Name="RecoverButton" Content="{DynamicResource Loc9255ABAD5EE2CE1B}" Click="Recover_Click" IsEnabled="False"/></WrapPanel>
-                    </StackPanel></Expander>
-                  </StackPanel>
-                  <TextBox x:Name="RecoveryStatus" Visibility="Collapsed" IsReadOnly="True" TextChanged="RecoveryStatus_Changed"/>
-                </StackPanel></ScrollViewer>
-              </TabItem>
-              <TabItem Header="{DynamicResource Loc49D87B93816E84DA}">
-
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="26,24,26,12"><StackPanel>
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <TextBlock Text="{DynamicResource Loc18A2790F18ABB9E1}" Style="{StaticResource SectionTitle}"/>
-              <TextBlock Text="{Binding Text, ElementName=SelectedMeetingText}" FontWeight="Medium" Margin="0,0,0,14"/>
-              <WrapPanel><Button Content="{DynamicResource LocC83B5BBAC73FA91C}" Tag="1" Click="Navigate_Click"/><Button x:Name="RetryMixButton" Content="{DynamicResource Loc4175B816874F3102}" Click="RetryMix_Click" IsEnabled="False"/><Button x:Name="CancelExportButton" Content="{DynamicResource Loc4506562217F3139D}" Click="CancelExport_Click" IsEnabled="False"/></WrapPanel>
-              <TextBlock x:Name="CurrentMixProgressText" Visibility="Collapsed" FontSize="13" FontWeight="SemiBold" Margin="0,12,0,8" TextWrapping="Wrap"/>
-              <TextBlock Text="{DynamicResource Loc4736517320FA907D}" Style="{StaticResource MutedText}" FontSize="11"/>
-            </StackPanel></Border>
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <TextBlock Text="{DynamicResource Loc9693D7950E631AED}" Style="{StaticResource SectionTitle}"/>
-              <TextBlock Text="{DynamicResource Loc13D2E4730757EFF2}" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
-              <ComboBox x:Name="ExportFormatBox" HorizontalAlignment="Left" Width="330" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Loc9493965EF574845B}"><ComboBoxItem Content="{DynamicResource LocCB66A9A089B08433}"/><ComboBoxItem Content="{DynamicResource LocAA26128649BFCFA1}"/><ComboBoxItem Content="{DynamicResource Loc0FE3B26321218C2B}"/></ComboBox>
-              <Expander Header="{DynamicResource Loc60434281C2BB4095}" IsExpanded="False"><StackPanel Margin="0,12,0,4">
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                  <StackPanel Margin="0,0,14,0"><TextBlock Text="{DynamicResource Loc34C4F6E76C2DEC5D}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="MaxBytesBox" Text="20000000"/></StackPanel>
-                  <StackPanel Grid.Column="1" Margin="0,0,14,0"><TextBlock Text="{DynamicResource Loc3E85C8F432AF7B8C}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="MaxSecondsBox" Text="1800"/></StackPanel>
-                  <StackPanel Grid.Column="2"><TextBlock Text="{DynamicResource Loc2DC80D9953F7153C}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="OverlapBox" Text="5"/></StackPanel>
-                </Grid>
-                <TextBlock Text="{DynamicResource LocA2967393E317B61E}" Style="{StaticResource MutedText}" FontSize="11" Margin="0,10,0,0"/>
-              </StackPanel></Expander>
-              <CheckBox x:Name="IncludeManifestBox" Margin="0,15,0,15"><TextBlock Text="{DynamicResource LocBDBA0A3F06A74B67}"/></CheckBox>
-              <WrapPanel><Button x:Name="ExportButton" Content="{DynamicResource Loc1D0C705E6D1DC83B}" Click="Export_Click" IsEnabled="False" Style="{StaticResource PrimaryButton}"/><Button x:Name="OpenExportButton" Content="{DynamicResource Loc8863740EB2039729}" Click="OpenExport_Click" IsEnabled="False"/></WrapPanel>
-              <TextBlock Text="{DynamicResource Loc3D083AA36023FA4E}" Style="{StaticResource MutedText}" FontSize="11"/>
-            </StackPanel></Border>
-            <TextBlock Text="{DynamicResource LocF62360F6E574F0B5}" Style="{StaticResource SectionTitle}"/>
-            <TextBox x:Name="ExportStatus" IsReadOnly="True" TextWrapping="Wrap" MinHeight="125" MaxHeight="230" VerticalScrollBarVisibility="Auto" Text="{DynamicResource LocD737F7DF17D104CA}"/>
-          </StackPanel></ScrollViewer>
-
-              </TabItem>
-              <TabItem Header="{DynamicResource LocD0D2FEE5C3D0B495}">
-                <Grid x:Name="ReplayWorkspace">
-                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="185"><StackPanel Margin="20,12,20,8">
-                    <WrapPanel><Button Content="{DynamicResource Loc60ABACE075588A32}" Click="RefreshReplay_Click"/><Button x:Name="ReplayExportSubtitlesButton" Content="{DynamicResource LocB6F9CDCE098B05BC}" Click="ExportReplaySubtitles_Click" ToolTip="{DynamicResource LocEB90482A410A7C4E}"/><Button x:Name="ReplayExportTextButton" Content="{DynamicResource LocC427FACC1C43327F}" Click="ExportReplayText_Click"/><Button x:Name="ReplayCopyButton" Content="{DynamicResource Loc63D90D977348AB1F}" Click="CopyReplaySegment_Click" ToolTip="{DynamicResource Loc233C0FCD9C8C37C0}"/></WrapPanel><ComboBox x:Name="ReplayRevisionBox" DisplayMemberPath="Label" SelectionChanged="ReplayRevision_Changed" AutomationProperties.Name="{DynamicResource LocDF6FAAED8E937A61}"/>
-                    <TextBlock x:Name="ReplayStatusText" Text="{DynamicResource Loc6C703469D43521EC}" Style="{StaticResource MutedText}" FontSize="11"/>
-                    <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="8" Padding="12" Margin="0,8,0,0"><TextBlock x:Name="CurrentSubtitleText" Text="{DynamicResource Loc1EF431F7C57DD1EB}" FontSize="17" MinHeight="26"/></Border>
-                  </StackPanel></ScrollViewer>
-                  <ListBox x:Name="ReplaySegmentsBox" Grid.Row="1" Margin="20,0,20,16" BorderThickness="0" PreviewKeyDown="ReplaySegment_KeyDown" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{DynamicResource Loc52CFC6D2DA836E2E}">
-                    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="12,10"/><Setter Property="Margin" Value="0,0,0,5"/><EventSetter Event="PreviewMouseLeftButtonUp" Handler="ReplaySegment_Click"/></Style></ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding TimeLabel}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/><TextBlock Grid.Column="1" Text="{Binding Segment.Text}"/></Grid></DataTemplate></ListBox.ItemTemplate>
-                  </ListBox>
-                  <Border x:Name="ReplayPlayerBar" Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
-                    <StackPanel>
-                      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Slider x:Name="ReplayPositionSlider" SmallChange="0.01" LargeChange="1" Minimum="0" Maximum="1" ValueChanged="ReplayPosition_Changed" IsMoveToPointEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc082D91BA3B9E5E5B}"/><TextBlock x:Name="ReplayTimeText" Grid.Column="1" Text="00:00:00.00 / 00:00:00.00" Margin="14,0,0,0" FontSize="11" VerticalAlignment="Center"/></Grid>
-                      <WrapPanel Margin="0,10,0,0">
-                        <Button x:Name="PlaybackButton" Click="Playback_Click" IsEnabled="False" Style="{StaticResource PrimaryTransportButton}" ToolTip="{DynamicResource LocC3396195E91CCDD8}" AutomationProperties.Name="{DynamicResource LocC3396195E91CCDD8}"><Path Data="{StaticResource PlayPlaybackGeometry}" Width="16" Height="16" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
-                        <Button x:Name="PausePlaybackButton" Click="PausePlayback_Click" Style="{StaticResource TransportButton}" ToolTip="{DynamicResource Loc17CC2D94EDAE7CFD}" AutomationProperties.Name="{DynamicResource Loc17CC2D94EDAE7CFD}"><Path x:Name="PauseReplayIcon" Data="M 1 0 H 6 V 16 H 1 Z M 10 0 H 15 V 16 H 10 Z" Width="16" Height="16" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
-                        <Button x:Name="StopPlaybackButton" Click="StopPlayback_Click" Style="{StaticResource TransportButton}" ToolTip="{DynamicResource Loc0493B52724BE910D}" AutomationProperties.Name="{DynamicResource Loc0493B52724BE910D}"><Path Data="M 0 0 H 14 V 14 H 0 Z" Width="14" Height="14" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
-                        <Button x:Name="SkipBack10Button" Tag="-10" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="10" Forward="False" Width="28" Height="28"/></Button>
-                        <Button x:Name="SkipBack5Button" Tag="-5" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="5" Forward="False" Width="28" Height="28"/></Button>
-                        <Button x:Name="SkipForward5Button" Tag="5" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="5" Width="28" Height="28"/></Button>
-                        <Button x:Name="SkipForward10Button" Tag="10" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="10" Width="28" Height="28"/></Button>
-                        <ComboBox x:Name="PlaybackSpeedBox" Width="90" Margin="4,0,14,6" SelectedIndex="2" SelectionChanged="PlaybackSpeed_Changed" ToolTip="{DynamicResource LocF7FBDB84467E7546}" AutomationProperties.Name="{DynamicResource LocF7FBDB84467E7546}">
-                          <ComboBoxItem Content="0.5x" Tag="0.5"/><ComboBoxItem Content="0.75x" Tag="0.75"/><ComboBoxItem Content="1x" Tag="1"/><ComboBoxItem Content="1.25x" Tag="1.25"/><ComboBoxItem Content="1.5x" Tag="1.5"/><ComboBoxItem Content="2x" Tag="2"/>
-                        </ComboBox>
-                        <Button Content="{DynamicResource LocAEE64C09DF74C67C}" Click="RetryMix_Click"/><Button Content="{DynamicResource Loc47FFE927AE4918E1}" Tag="3" Click="Navigate_Click"/>
-                      </WrapPanel>
-                      <TextBlock Text="{DynamicResource Loc961F2D6F914DBA90}" Style="{StaticResource MutedText}" FontSize="11"/>
-                    </StackPanel>
-                  </Border>
-                </Grid>
-              </TabItem>
-              <TabItem Header="{DynamicResource Loc4643795D74D56CB0}">
-
-          <Grid Margin="16,12,16,0"><ContentControl x:Name="TranscriptionContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/></Grid>
-
-              </TabItem>
-              <TabItem Header="Log" x:Name="MeetingLogTab">
-                <Grid Margin="16,12">
-                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <WrapPanel Margin="0,0,0,8">
-                    <Button x:Name="RefreshMeetingLogButton" Content="{DynamicResource Loc13373EFB43AB2551}" Click="RefreshMeetingLog_Click"/>
-                    <Button x:Name="ExportMeetingLogButton" Content="{DynamicResource Loc2293ED3C33FE02AD}" Click="ExportMeetingLog_Click" IsEnabled="False"/>
-                  </WrapPanel>
-                  <TextBox x:Name="MeetingLogText" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="12"/>
-                  <TextBlock x:Name="MeetingLogExportStatus" Grid.Row="2" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                </Grid>
-              </TabItem>
-            </TabControl>
-          </Grid>
-        </TabItem>
-        <TabItem Header="{DynamicResource Loc7C6ECD5F2448788D}">
-
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="26,24,26,12"><StackPanel>
-            <TextBlock Text="{DynamicResource Loc47F2E0996FFD7B8A}" Style="{StaticResource PageTitle}"/>
-            <TextBlock Text="{DynamicResource LocA8C1B1FA972DC58C}" Style="{StaticResource MutedText}" Margin="0,0,0,20"/>
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <Button Content="{DynamicResource Loc413FF97B6322FF71}" Click="ToggleTheme_Click" HorizontalAlignment="Left"/><TextBlock Text="{DynamicResource Loc0B7E2876922E4662}" Style="{StaticResource SectionTitle}"/>
-              <TextBlock x:Name="DataRootText" Margin="0,0,0,14" FontFamily="Consolas"/>
-              <WrapPanel><Button x:Name="DataRootButton" Content="{DynamicResource Loc1195242447048F95}" Click="DataRoot_Click"/><Button x:Name="OpenDataRootButton" Content="{DynamicResource LocDA99EA1331DC3046}" Click="OpenDataRoot_Click"/></WrapPanel>
-              <TextBlock Text="{DynamicResource Loc4E265A1ADFE9C6D5}" Style="{StaticResource MutedText}" FontSize="11" Margin="0,6,0,0"/>
-            </StackPanel></Border>
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <TextBlock Text="{DynamicResource Loc29FD9C201A770D5E}" Style="{StaticResource SectionTitle}"/>
-              <TextBlock x:Name="EnvironmentText" Style="{StaticResource MutedText}"/>
-              <TextBlock Text="{DynamicResource Loc54CD4E5B852D3E31}" Style="{StaticResource MutedText}" Margin="0,12,0,0"/>
-            </StackPanel></Border>
-            <TextBlock Text="{DynamicResource LocA3FC7D6EE26B691B}" Style="{StaticResource SectionTitle}"/>
-            <TextBox x:Name="StatusBox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MinHeight="220" MaxHeight="380" Text="{DynamicResource Loc23008AA194B21AE6}"/>
-          </StackPanel></ScrollViewer>
-
-        </TabItem>
-      </TabControl>
-<Border x:Name="RecordingBar" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="22,10,18,10">
-        <StackPanel>
-          <WrapPanel>
-            <Button x:Name="StartButton" Content="{DynamicResource LocEE92470358800DE8}" Click="Start_Click" Style="{StaticResource PrimaryButton}"/>
-            <Button x:Name="PauseButton" Content="{DynamicResource Loc8D12FC0D4EB26021}" Click="Pause_Click" IsEnabled="False"/>
-            <Button x:Name="StopButton" Content="{DynamicResource LocDCF59B082865B3CB}" Click="Stop_Click" IsEnabled="False" Style="{StaticResource StopButtonStyle}"/>
-            <Button x:Name="BookmarkButton" Content="{DynamicResource LocE2482D631A26E40B}" Click="Bookmark_Click" IsEnabled="False"/>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,6">
-              <CheckBox x:Name="AutoStopCheckBox" Content="自动结束会议录音" VerticalAlignment="Center" Margin="0,0,10,0" Checked="AutoStopSelection_Changed" Unchecked="AutoStopSelection_Changed"/>
-              <TextBlock x:Name="AutoStopSilenceLabel" Text="无声音" VerticalAlignment="Center" Margin="0,0,6,0"/>
-              <ComboBox x:Name="AutoStopMinutesBox" Width="112" MinHeight="32" SelectedIndex="1" SelectionChanged="AutoStopSelection_Changed">
-                <ComboBoxItem Tag="1" Content="1分钟"/>
-                <ComboBoxItem Tag="5" Content="5分钟"/>
-                <ComboBoxItem Tag="10" Content="10分钟"/>
-              </ComboBox>
-            </StackPanel>
-          </WrapPanel>
-          <DockPanel Margin="2,4,0,0">
-            <Button DockPanel.Dock="Right" Content="{DynamicResource LocA748CC074F78DE00}" Tag="4" Click="Navigate_Click" FontSize="11" Padding="8,3" MinHeight="24" Margin="14,0,0,0"/>
-            <TextBlock Text="{Binding Text, ElementName=StatusBox}" Foreground="{DynamicResource MutedBrush}" FontSize="11" MaxHeight="35" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-          </DockPanel>
         </StackPanel>
-      </Border>
-    </Grid>
+
+        <Border x:Name="RecordingLine" Height="2" VerticalAlignment="Bottom" Margin="0,0,0,-1" Background="{DynamicResource AccentBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
+        <!-- Kept for the existing status logic; the scope sentence is the capsule tooltip. -->
+        <TextBlock x:Name="PageContextText" Visibility="Collapsed"/>
+        <TextBlock x:Name="ScopeText" Visibility="Collapsed" AutomationProperties.Name="{DynamicResource LocD3201D660DC44A46}"/>
+      </Grid>
+    </Border>
+
+    <TabControl x:Name="MainTabs" Grid.Row="1" SelectedIndex="0" Style="{StaticResource PlainTabs}">
+      <!-- 0 · Recording -->
+      <TabItem Header="{DynamicResource LocEF28216629BE020B}">
+        <ScrollViewer x:Name="RecordingScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,16,20,16">
+          <Grid MinHeight="548" Height="{Binding ViewportHeight, ElementName=RecordingScrollViewer}">
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="12"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="600*" MinWidth="430"/><ColumnDefinition Width="16"/><ColumnDefinition Width="624*" MinWidth="400"/></Grid.ColumnDefinitions>
+
+              <!-- Left: what to record. -->
+              <Border x:Name="RecordingSourceCard" Style="{StaticResource Card}">
+                <Grid x:Name="SelectionPanel">
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="46"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <Border x:Name="RecordingValidationPanel" Background="{DynamicResource DangerSoftBrush}" CornerRadius="11,11,0,0" Padding="16,8">
+                    <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Visibility, ElementName=RecordingValidationText}" Value="Collapsed"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
+                    <TextBlock x:Name="RecordingValidationText" Visibility="Collapsed" Foreground="{DynamicResource DangerTextBrush}"/>
+                  </Border>
+                  <DockPanel Grid.Row="1" Margin="16,0,12,0" LastChildFill="False">
+                    <TextBlock Text="{DynamicResource LocE502AF78A8DA80A4}" Style="{StaticResource SectionTitle}" DockPanel.Dock="Left" Margin="0,0,12,0"/>
+                    <ListBox x:Name="ModeBox" DockPanel.Dock="Left" Style="{StaticResource Segmented}" SelectionChanged="Selection_Changed" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Loc743F043BA24F457C}">
+                      <ListBoxItem Content="{DynamicResource Loc76510BD2B05A0977}"/><ListBoxItem Content="{DynamicResource Loc391FABD66BBD71BE}"/>
+                    </ListBox>
+                    <Button x:Name="RefreshButton" DockPanel.Dock="Right" Click="Refresh_Click" Style="{StaticResource IconButton}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Center" ToolTip="{DynamicResource Loc2B6272BB04B3A5A3}" AutomationProperties.Name="{DynamicResource Loc2B6272BB04B3A5A3}">
+                      <Path Data="{StaticResource IconRefresh}" Style="{StaticResource Icon}"/>
+                    </Button>
+                    <TextBox x:Name="SourceSearchBox" DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="150" Margin="0,0,8,0" Tag="{DynamicResource LocCDCE5B77914B7FE8}" TextChanged="SourceSearch_Changed" AutomationProperties.Name="{DynamicResource LocCDCE5B77914B7FE8}"/>
+                  </DockPanel>
+                  <Grid Grid.Row="2" Margin="8,0,8,6">
+                    <ListBox x:Name="SourceBox" SelectionChanged="Selection_Changed" ItemContainerStyle="{StaticResource SourceRow}" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Loc9C08AAEADF48A956}">
+                      <ListBox.Style><Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}"><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
+                    </ListBox>
+                    <!-- Shown only when enumeration has finished with nothing to list, or the search matches nothing. -->
+                    <TextBlock x:Name="SourceEmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FaintBrush}" IsHitTestVisible="False">
+                      <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                        <Setter Property="Visibility" Value="Collapsed"/><Setter Property="Text" Value="{DynamicResource Loc52E61F1EED62592E}"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Text, ElementName=SourceSearchBox}" Value=""><Setter Property="Text" Value="{DynamicResource Loc966A7B8FC1BCE105}"/></DataTrigger>
+                          <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions><Condition Binding="{Binding HasItems, ElementName=SourceBox}" Value="False"/><Condition Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="0"/><Condition Binding="{Binding IsEnabled, ElementName=RefreshButton}" Value="True"/></MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Visible"/>
+                          </MultiDataTrigger>
+                        </Style.Triggers>
+                      </Style></TextBlock.Style>
+                    </TextBlock>
+                    <DockPanel>
+                      <DockPanel.Style><Style TargetType="DockPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></DockPanel.Style>
+                      <Border DockPanel.Dock="Bottom" Style="{StaticResource Well}" Padding="14,10" Margin="0,8,0,0">
+                        <TextBlock x:Name="EndpointScopeNotice" Text="{DynamicResource Loc21DFB0C9D65FF40D}" Foreground="{DynamicResource MutedBrush}"/>
+                      </Border>
+                      <ListBox x:Name="EndpointBox" SelectionChanged="Selection_Changed" ItemContainerStyle="{StaticResource DeviceRow}" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource LocAD213FDA4F54BD10}"/>
+                    </DockPanel>
+                  </Grid>
+
+                  <Border Grid.Row="3" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+                    <StackPanel>
+                      <DockPanel LastChildFill="True" Margin="0,0,0,8">
+                        <TextBlock x:Name="MicCaptionText" DockPanel.Dock="Left" Text="{DynamicResource LocB012E6F451F12E47}" Style="{StaticResource SectionTitle}" Margin="0,0,10,0"/>
+                        <StackPanel x:Name="MicButtonPanel" DockPanel.Dock="Right" VerticalAlignment="Center">
+                          <Button x:Name="MicControlButton" Click="MicControl_Click" Style="{StaticResource MicImageButton}">
+                            <Grid Width="36" Height="22">
+                              <Grid x:Name="MicOffMark"><Border CornerRadius="11" Background="{DynamicResource ControlBorderBrush}"/><Ellipse Width="18" Height="18" Fill="#FFFFFF" HorizontalAlignment="Left" Margin="2,0"/></Grid>
+                              <Grid x:Name="MicIconBody" Visibility="Collapsed"><Border CornerRadius="11" Background="{DynamicResource AccentBrush}"/><Ellipse Width="18" Height="18" Fill="#FFFFFF" HorizontalAlignment="Right" Margin="2,0"/></Grid>
+                            </Grid>
+                          </Button>
+                        </StackPanel>
+                        <TextBlock x:Name="MicStateText" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      </DockPanel>
+                      <ComboBox x:Name="MicBox" Tag="{DynamicResource LocD6BACC11C800F4FD}" SelectionChanged="Selection_Changed" AutomationProperties.Name="{DynamicResource LocDCBA738A58AAA9E4}"/>
+                    </StackPanel>
+                  </Border>
+
+                  <Border Grid.Row="4" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,0" MinHeight="46">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <CheckBox x:Name="AutoStopCheckBox" Content="自动结束会议录音" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" Checked="AutoStopSelection_Changed" Unchecked="AutoStopSelection_Changed"/>
+                      <TextBlock x:Name="AutoStopSilenceLabel" Text="无声音" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                      <ListBox x:Name="AutoStopMinutesBox" Style="{StaticResource Segmented}" SelectedIndex="1" SelectionChanged="AutoStopSelection_Changed">
+                        <ListBoxItem Tag="1" Content="1分钟"/>
+                        <ListBoxItem Tag="5" Content="5分钟"/>
+                        <ListBoxItem Tag="10" Content="10分钟"/>
+                      </ListBox>
+                    </StackPanel>
+                  </Border>
+
+                  <Border Grid.Row="5" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12,16,14">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions>
+                      <StackPanel>
+                        <Label Target="{Binding ElementName=TitleBox}" Content="{DynamicResource Loc04179D12D8BAFBFB}" Padding="0" Margin="0,0,0,5" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                        <TextBox x:Name="TitleBox" ToolTip="{DynamicResource LocF5623371EAE9111A}"/>
+                      </StackPanel>
+                      <StackPanel Grid.Column="2">
+                        <TextBlock Text="{DynamicResource Loc79F326BE4409D51F}" Style="{StaticResource FieldLabel}"/>
+                        <TextBox Text="{DynamicResource Loc54B89F901274588B}" IsReadOnly="True" IsTabStop="False" Background="{DynamicResource WellBrush}"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <!-- Right: the recorder itself. A start-mode switch for scheduled recording belongs above the state line. -->
+              <Border x:Name="RecordingStateCard" Grid.Column="2" Style="{StaticResource Card}" Padding="26,20,26,18">
+                <Grid>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <!-- Scheduled-recording scaffold (StartModeBox, SchedulePanel, ScheduleArmedPanel and their buttons):
+                       drawn to the approved design and kept collapsed until the scheduling engine is wired in. -->
+                  <ListBox x:Name="StartModeBox" Style="{StaticResource SegmentedFill}" SelectedIndex="0" Margin="0,0,0,16" Visibility="Collapsed">
+                    <ListBoxItem Content="{DynamicResource LocD1F9C450681DDC4B}" MinHeight="26"/><ListBoxItem Content="{DynamicResource Loc6259AFF4036DF148}" MinHeight="26"/>
+                  </ListBox>
+                  <DockPanel x:Name="RecorderStatePanel" Grid.Row="1" LastChildFill="True">
+                    <Ellipse x:Name="RecorderStateDot" DockPanel.Dock="Left" Width="9" Height="9" Fill="{DynamicResource FaintBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ConnectionText" DockPanel.Dock="Right" Text="{DynamicResource Loc29CF442F466DF84E}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <TextBlock x:Name="RecorderStateText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  </DockPanel>
+
+                  <!-- The clock owns the upper space; the two meters form one full-width console just above the controls. -->
+                  <Grid x:Name="RecorderLivePanel" Grid.Row="2">
+                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Viewbox HorizontalAlignment="Center" VerticalAlignment="Center" StretchDirection="DownOnly" MaxHeight="132" Margin="0,8,0,8">
+                      <TextBlock x:Name="RecordingTimerText" Text="00:00:00" FontFamily="{DynamicResource NumberFontFamily}" FontSize="132" FontWeight="Light" Foreground="{DynamicResource ControlBorderBrush}" TextWrapping="NoWrap" LineHeight="132" LineStackingStrategy="BlockLineHeight"/>
+                    </Viewbox>
+                    <Border x:Name="LevelMeterPanel" Grid.Row="1" Style="{StaticResource Well}" Padding="18,14,18,11" Margin="0,0,0,20">
+                      <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="16"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <DockPanel LastChildFill="True">
+                          <TextBlock x:Name="RemoteHealth" DockPanel.Dock="Right" Margin="12,0,0,0" Text="{DynamicResource LocAE564FD93377DF84}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                          <TextBlock Text="{DynamicResource Loc43609004C706F5AB}" FontSize="13" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <local:PeakMeter x:Name="RemoteLevel" Grid.Row="1" Height="18" Margin="0,7,0,0"/>
+                        <DockPanel Grid.Row="3" LastChildFill="True">
+                          <TextBlock x:Name="MicHealth" DockPanel.Dock="Right" Margin="12,0,0,0" Text="{DynamicResource LocE18FFB1C55FE4A34}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                          <TextBlock Text="{DynamicResource Loc1194C6FC0178CAE5}" FontSize="13" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <local:PeakMeter x:Name="MicLevel" Grid.Row="4" Height="18" Margin="0,7,0,0"/>
+                        <!-- Both meters share this scale: the displayed value is (dB + 60) / 60. -->
+                        <Grid Grid.Row="5" Margin="0,6,0,0" TextElement.FontSize="10.5" TextElement.Foreground="{DynamicResource FaintBrush}">
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                          <TextBlock Text="-60" HorizontalAlignment="Left"/>
+                          <TextBlock Text="-48" HorizontalAlignment="Right" Margin="0,0,-9,0"/><TextBlock Grid.Column="1" Text="-36" HorizontalAlignment="Right" Margin="0,0,-9,0"/><TextBlock Grid.Column="2" Text="-24" HorizontalAlignment="Right" Margin="0,0,-9,0"/><TextBlock Grid.Column="3" Text="-12" HorizontalAlignment="Right" Margin="0,0,-9,0"/><TextBlock Grid.Column="4" Text="0 dB" HorizontalAlignment="Right"/>
+                        </Grid>
+                      </Grid>
+                    </Border>
+                  </Grid>
+
+                  <StackPanel x:Name="SchedulePanel" Grid.Row="2" VerticalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock Text="{DynamicResource Loc760506491EEF1467}" Style="{StaticResource FieldLabel}"/>
+                    <StackPanel Orientation="Horizontal">
+                      <ListBox x:Name="ScheduleDateBox" Style="{StaticResource Segmented}" SelectedIndex="1">
+                        <ListBoxItem x:Name="ScheduleTodayItem" Content="{DynamicResource LocD5F5A7A010731FEB}" MinHeight="28" Padding="14,0"/><ListBoxItem x:Name="ScheduleTomorrowItem" Content="{DynamicResource LocB1D841B978FB524C}" MinHeight="28" Padding="14,0"/><ListBoxItem Content="{DynamicResource Loc50DB87099343EDE9}" MinHeight="28" Padding="14,0"/>
+                      </ListBox>
+                      <TextBox x:Name="ScheduleDateText" Width="120" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="{DynamicResource Loc760506491EEF1467}"/>
+                    </StackPanel>
+                    <TextBlock Text="{DynamicResource Loc6A9906C79F26C0BA}" Style="{StaticResource FieldLabel}" Margin="0,16,0,5"/>
+                    <StackPanel Orientation="Horizontal">
+                      <TextBox x:Name="ScheduleHourBox" Text="09" Width="88" Height="68" Padding="0" MaxLength="2" TextAlignment="Center" VerticalContentAlignment="Center" FontFamily="{DynamicResource NumberFontFamily}" FontSize="44" FontWeight="Light" local:Ui.Radius="12"/>
+                      <TextBlock Text=":" FontFamily="{DynamicResource NumberFontFamily}" FontSize="40" FontWeight="Light" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" Margin="8,-6,8,0"/>
+                      <TextBox x:Name="ScheduleMinuteBox" Text="30" Width="88" Height="68" Padding="0" MaxLength="2" TextAlignment="Center" VerticalContentAlignment="Center" FontFamily="{DynamicResource NumberFontFamily}" FontSize="44" FontWeight="Light" local:Ui.Radius="12"/>
+                      <UniformGrid Columns="2" Margin="22,0,0,0" VerticalAlignment="Center">
+                        <Button x:Name="ScheduleIn15Button" Content="{DynamicResource LocFBB65435FAE070AB}" Margin="0,0,8,8" MinWidth="96"/><Button x:Name="ScheduleIn30Button" Content="{DynamicResource Loc688DF3D96162BFDC}" Margin="0,0,0,8" MinWidth="96"/>
+                        <Button x:Name="ScheduleNextHourButton" Content="{DynamicResource LocF2B34267F2CCC210}" Margin="0,0,8,0"/><Button x:Name="ScheduleNextHalfButton" Content="{DynamicResource Loc47EB122F384A3930}" Margin="0"/>
+                      </UniformGrid>
+                    </StackPanel>
+                    <Border Style="{StaticResource Well}" Height="42" Padding="14,0" Margin="0,16,0,0">
+                      <StackPanel Orientation="Horizontal">
+                        <Path Data="{StaticResource IconClock}" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ScheduleSummaryText" FontSize="14" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ScheduleRelativeText" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Group}" Margin="0,16,0,0">
+                      <StackPanel>
+                        <Border Style="{StaticResource Row}">
+                          <DockPanel LastChildFill="False"><TextBlock Text="{DynamicResource Loc76B23A4D5F3B16C8}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="ScheduleRestartBox" DockPanel.Dock="Right" Width="230" SelectedIndex="0" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc76B23A4D5F3B16C8}"><ComboBoxItem Content="{DynamicResource Loc859A70DEA25B6303}" Tag="rematch"/><ComboBoxItem Content="{DynamicResource Loc7CEA4378BD9C9937}" Tag="skip"/></ComboBox>
+                          </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource LastRow}"><CheckBox x:Name="ScheduleKeepAwakeBox" Style="{StaticResource Switch}" Content="{DynamicResource Loc9C9D76625E5C8A9E}" IsChecked="True"/></Border>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                  <StackPanel x:Name="ScheduleArmedPanel" Grid.Row="2" VerticalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock Text="{DynamicResource Loc9FF97AB34159F42C}" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
+                    <Viewbox HorizontalAlignment="Center" StretchDirection="DownOnly" Height="124">
+                      <TextBlock x:Name="ScheduleCountdownText" Text="00:00:00" FontFamily="{DynamicResource NumberFontFamily}" FontSize="124" FontWeight="Light" TextWrapping="NoWrap" LineHeight="124" LineStackingStrategy="BlockLineHeight"/>
+                    </Viewbox>
+                    <TextBlock x:Name="ScheduleArmedTimeText" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,0" HorizontalAlignment="Center"/>
+                    <Border Style="{StaticResource Group}" Margin="0,22,0,0">
+                      <StackPanel>
+                        <Border Style="{StaticResource Row}" MinHeight="40"><DockPanel LastChildFill="True"><Path DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckSourceText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
+                        <Border Style="{StaticResource Row}" MinHeight="40"><DockPanel LastChildFill="True"><Path DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckMicrophoneText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
+                        <Border Style="{StaticResource LastRow}" MinHeight="40"><DockPanel LastChildFill="True"><Path DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckStorageText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+
+                  <StackPanel x:Name="RecordingBar" Grid.Row="3">
+                    <Button x:Name="StartButton" Click="Start_Click" Style="{StaticResource RecordButton}">
+                      <StackPanel Orientation="Horizontal"><Ellipse Width="12" Height="12" Fill="#FFFFFF" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="{DynamicResource LocEE92470358800DE8}"/></StackPanel>
+                    </Button>
+                    <Grid x:Name="LiveControlsPanel" MinHeight="52" Visibility="Collapsed">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="132"/><ColumnDefinition Width="10"/><ColumnDefinition Width="148"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <Button x:Name="PauseButton" Content="{DynamicResource Loc8D12FC0D4EB26021}" Click="Pause_Click" IsEnabled="False" Style="{StaticResource LargeButton}"/>
+                      <Button x:Name="BookmarkButton" Grid.Column="2" Click="Bookmark_Click" IsEnabled="False" Style="{StaticResource LargeButton}">
+                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconFlag}" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,8,0"/><TextBlock Text="{DynamicResource LocE2482D631A26E40B}"/></StackPanel>
+                      </Button>
+                      <Button x:Name="StopButton" Grid.Column="4" Click="Stop_Click" IsEnabled="False" Style="{StaticResource StopButtonStyle}">
+                        <StackPanel Orientation="Horizontal"><Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{DynamicResource PrimaryTextBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="{DynamicResource LocDCF59B082865B3CB}"/></StackPanel>
+                      </Button>
+                    </Grid>
+                    <Button x:Name="ScheduleConfirmButton" Content="{DynamicResource Loc73ADA78E59AEDE25}" Style="{StaticResource StopButtonStyle}" FontSize="17" MinHeight="52" Visibility="Collapsed"/>
+                    <Grid x:Name="ScheduleArmedActions" Visibility="Collapsed">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="124"/><ColumnDefinition Width="10"/><ColumnDefinition Width="124"/></Grid.ColumnDefinitions>
+                      <Button x:Name="ScheduleStartNowButton" Style="{StaticResource LargeButton}" MinHeight="46">
+                        <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="{DynamicResource AccentBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/><TextBlock Text="{DynamicResource Loc1DD550B353E87E37}"/></StackPanel>
+                      </Button>
+                      <Button x:Name="ScheduleEditButton" Grid.Column="2" Content="{DynamicResource Loc257BBCC44C839DB4}" Style="{StaticResource LargeButton}" FontWeight="Normal" MinHeight="46"/>
+                      <Button x:Name="ScheduleCancelButton" Grid.Column="4" Content="{DynamicResource Loc0AFC4FE3D305CEFB}" Style="{StaticResource LargeButton}" FontWeight="Normal" MinHeight="46"/>
+                    </Grid>
+                    <DockPanel Margin="0,10,0,0" LastChildFill="True">
+                      <Button DockPanel.Dock="Right" Content="{DynamicResource LocA748CC074F78DE00}" Tag="4" Click="Navigate_Click" Style="{StaticResource LinkButton}" FontSize="12" MinHeight="20"/>
+                      <TextBlock x:Name="StorageText" Text="{DynamicResource LocA751DD12EE53642D}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </Grid>
+
+            <!-- Receipt of the last recording and its background processing. -->
+            <Border x:Name="RecordingProcessingCard" Grid.Row="2" Style="{StaticResource Card}" Padding="18,7,12,7">
+              <DockPanel LastChildFill="True">
+                <TextBlock x:Name="RecordingProcessingHeading" DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <Button x:Name="OpenProcessedMeetingButton" DockPanel.Dock="Right" Content="{DynamicResource LocF4E71E046FCE3DFC}" Click="OpenProcessedMeeting_Click" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="RecordingProcessingMeetingText" DockPanel.Dock="Left" FontWeight="SemiBold" MaxWidth="320" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <TextBox x:Name="RecordingProcessingStatus" Style="{StaticResource PlainText}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="34" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto" FontSize="12"/>
+              </DockPanel>
+            </Border>
+          </Grid>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- 1 · Meeting library -->
+      <TabItem Header="{DynamicResource LocE71C69B8F1B8A544}">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="280"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+            <Grid x:Name="LibraryListPanel">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <DockPanel Margin="10,10,8,8" LastChildFill="True">
+                <Button x:Name="ImportAudioButton" DockPanel.Dock="Right" Click="ImportAudio_Click" Style="{StaticResource IconButton}" ToolTip="{DynamicResource LocC8B7DD45C0E87485}" AutomationProperties.Name="{DynamicResource Loc6FE9EDA8B9AE5DB3}"><Path Data="{StaticResource IconPlus}" Style="{StaticResource Icon}" Width="15" Height="15"/></Button>
+                <Button x:Name="LibraryFilterButton" DockPanel.Dock="Right" Click="LibraryFilter_Click" Style="{StaticResource IconButton}" ToolTip="{DynamicResource LocFD380E22B7DC519A}" AutomationProperties.Name="{DynamicResource LocFD380E22B7DC519A}"><Path Data="{StaticResource IconFilter}" Style="{StaticResource Icon}" Width="15" Height="15"/></Button>
+                <Button DockPanel.Dock="Right" Click="RefreshRecovery_Click" Style="{StaticResource IconButton}" Margin="2,0,0,0" ToolTip="{DynamicResource LocAEE88743413144A2}" AutomationProperties.Name="{DynamicResource LocAEE88743413144A2}"><Path Data="{StaticResource IconRefresh}" Style="{StaticResource Icon}"/></Button>
+                <TextBox x:Name="LibrarySearchBox" Style="{StaticResource SearchBox}" Background="{DynamicResource FillBrush}" Tag="{DynamicResource Loc44CE7AE909BBB28B}" TextChanged="LibrarySearch_Changed" AutomationProperties.Name="{DynamicResource Loc44CE7AE909BBB28B}"/>
+              </DockPanel>
+              <TextBlock x:Name="MeetingCountText" Grid.Row="1" Text="{DynamicResource LocBF8AF41399871F19}" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="18,0,18,6"/>
+              <ListBox x:Name="RecoveryBox" Grid.Row="2" Margin="8,0" SelectionChanged="RecoverySelection_Changed" PreviewKeyDown="MeetingNavigation_KeyDown" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Loc9F0FB75241BA2F2F}">
+                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource NavigationItem}"><EventSetter Event="PreviewMouseLeftButtonUp" Handler="MeetingNavigation_Click"/></Style></ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate><DataTemplate>
+                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"><Run Text="{Binding DateLabel, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding DetailLabel, Mode=OneWay}"/></TextBlock>
+                    </StackPanel>
+                    <Button x:Name="RecognitionMeetingButton" Grid.Column="1" Content="{DynamicResource Loc09F0210AF5EAB2F9}" Click="RecognitionMeeting_Click" Height="19" MinHeight="19" Padding="7,0" Margin="6,0,0,0" FontSize="11" Background="{DynamicResource PrimaryBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderThickness="0" local:Ui.Radius="10" VerticalAlignment="Center">
+                      <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsRecognizing}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger><Trigger Property="IsVisible" Value="True"><Trigger.EnterActions><BeginStoryboard x:Name="RecognitionPulse"><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.55" Duration="0:0:0.65" AutoReverse="True" RepeatBehavior="Forever"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="RecognitionPulse"/></Trigger.ExitActions></Trigger></Style.Triggers></Style></Button.Style>
+                    </Button>
+                    <Button Grid.Column="2" Click="MeetingMenu_Click" Style="{StaticResource IconButton}" Width="22" Height="24" Margin="2,0,-6,0" VerticalAlignment="Center" ToolTip="{DynamicResource LocEEE9407E608E8036}" AutomationProperties.Name="{DynamicResource LocEEE9407E608E8036}">
+                      <Path Data="M 0,-6 A 1.4,1.4 0 1 1 0,-5.99 M 0,0 A 1.4,1.4 0 1 1 0,0.01 M 0,6 A 1.4,1.4 0 1 1 0,6.01" Fill="{DynamicResource MutedBrush}" Width="4" Height="16" Stretch="Uniform"/>
+                    </Button>
+                  </Grid>
+                </DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </Border>
+
+          <Grid Grid.Column="1" Background="{DynamicResource SurfaceBrush}">
+            <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Border x:Name="MeetingHeaderBar" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="22,0,14,0">
+              <DockPanel LastChildFill="True">
+                <ListBox x:Name="MeetingNavBox" DockPanel.Dock="Right" Style="{StaticResource Segmented}" SelectionChanged="MeetingNav_Changed" AutomationProperties.Name="{DynamicResource LocE71C69B8F1B8A544}">
+                  <ListBoxItem Content="{DynamicResource Loc3DAF40FF93D1A184}" MinHeight="26" Padding="13,0"/><ListBoxItem Content="{DynamicResource Loc63D3CF3B67BCA267}" MinHeight="26" Padding="13,0"/><ListBoxItem Content="{DynamicResource Loc76420433F22D1C80}" MinHeight="26" Padding="13,0"/><ListBoxItem Content="{DynamicResource Loc9B21CBBBF17E540B}" MinHeight="26" Padding="13,0"/>
+                </ListBox>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                  <TextBlock x:Name="SelectedMeetingText" Text="{DynamicResource LocDAB87FACF68EBB8D}" FontSize="16" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="MeetingDurationText" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <Grid x:Name="MeetingBody" Grid.Row="1">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <TabControl x:Name="MeetingTabs" Style="{StaticResource PlainTabs}" SelectionChanged="MeetingTabs_SelectionChanged">
+                <!-- 0 · Meeting information -->
+                <TabItem Header="{DynamicResource Loc2ED7A7DC7C24088A}">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="22,18"><StackPanel>
+                    <StackPanel x:Name="RecoveryPanel">
+                      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="160"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="{DynamicResource LocC3405F8C7D9D392A}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="FiledTitleBox"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="{DynamicResource Loc79F326BE4409D51F}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="FiledProjectBox" Text="{DynamicResource Loc54B89F901274588B}"/></StackPanel>
+                        <Button x:Name="FileMeetingButton" Grid.Column="4" Content="{DynamicResource LocDF773B41EF8AA5AC}" Click="FileMeeting_Click" IsEnabled="False" Style="{StaticResource PrimaryButton}" MinHeight="30" Margin="0" VerticalAlignment="Bottom"/>
+                      </Grid>
+                      <Border Style="{StaticResource Well}" Padding="14,12" Margin="0,16,0,0">
+                        <TextBlock x:Name="MeetingMetadataText" Text="{DynamicResource Loc153B06E16B921449}" Foreground="{DynamicResource MutedBrush}" LineHeight="20"/>
+                      </Border>
+                      <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                        <Button Content="{DynamicResource Loc6CDB43B3F37F8618}" Click="OpenRecordingFolder_Click"/>
+                        <Button x:Name="InspectRecoveryButton" Content="{DynamicResource LocA8EC6EEBAFD288F3}" Click="InspectRecovery_Click" IsEnabled="False"/>
+                        <Button x:Name="RecoverButton" Content="{DynamicResource Loc9255ABAD5EE2CE1B}" Click="Recover_Click" IsEnabled="False"/>
+                      </StackPanel>
+                    </StackPanel>
+                    <TextBox x:Name="RecoveryStatus" Visibility="Collapsed" IsReadOnly="True" TextChanged="RecoveryStatus_Changed"/>
+                  </StackPanel></ScrollViewer>
+                </TabItem>
+
+                <!-- 1 · Export -->
+                <TabItem Header="{DynamicResource Loc49D87B93816E84DA}">
+                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="22,0"><StackPanel>
+                      <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,14">
+                        <StackPanel>
+                          <DockPanel LastChildFill="False">
+                            <TextBlock Text="{DynamicResource Loc4D5F800E521B1E70}" DockPanel.Dock="Left" Style="{StaticResource SectionTitle}" FontSize="14"/>
+                            <Button x:Name="CancelExportButton" DockPanel.Dock="Right" Content="{DynamicResource Loc4506562217F3139D}" Click="CancelExport_Click" IsEnabled="False" Margin="8,0,0,0"/>
+                            <Button x:Name="RetryMixButton" DockPanel.Dock="Right" Content="{DynamicResource Loc4175B816874F3102}" Click="RetryMix_Click" IsEnabled="False" Margin="0"/>
+                          </DockPanel>
+                          <TextBlock x:Name="CurrentMixProgressText" Visibility="Collapsed" FontWeight="SemiBold" Margin="0,10,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <StackPanel Margin="0,16,0,16">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                          <TextBlock Text="{DynamicResource Loc49D87B93816E84DA}" Style="{StaticResource SectionTitle}" FontSize="14" Margin="0,0,14,0"/>
+                          <ListBox x:Name="ExportFormatBox" Style="{StaticResource Segmented}" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Loc9493965EF574845B}">
+                            <ListBoxItem Content="M4A" MinWidth="64"/><ListBoxItem Content="WAV" MinWidth="64"/><ListBoxItem Content="MP3" MinWidth="64"/>
+                          </ListBox>
+                        </StackPanel>
+                        <Border Style="{StaticResource Group}">
+                          <StackPanel>
+                            <Border x:Name="SplitExportRow" Style="{StaticResource LastRow}">
+                              <CheckBox x:Name="SplitExportBox" Style="{StaticResource Switch}" Content="{DynamicResource LocECE1F934EFF7C537}" Checked="SplitExport_Changed" Unchecked="SplitExport_Changed"/>
+                            </Border>
+                            <StackPanel x:Name="SplitExportPanel" Visibility="Collapsed">
+                              <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="14,12">
+                                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                  <StackPanel><TextBlock Text="{DynamicResource Loc926AC00EA60FF8BA}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="SplitMegabytesBox" Text="20" TextChanged="SplitExport_Changed"/></StackPanel>
+                                  <StackPanel Grid.Column="2"><TextBlock Text="{DynamicResource Loc2ACB62AEB805AEBC}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="SplitMinutesBox" Text="30" TextChanged="SplitExport_Changed"/></StackPanel>
+                                  <StackPanel Grid.Column="4"><TextBlock Text="{DynamicResource Loc456D6C111847C6A6}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="SplitOverlapBox" Text="5" TextChanged="SplitExport_Changed"/></StackPanel>
+                                </Grid>
+                              </Border>
+                              <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="14,0" MinHeight="40">
+                                <CheckBox x:Name="IncludeManifestBox" VerticalAlignment="Center"><TextBlock Text="{DynamicResource LocBDBA0A3F06A74B67}"/></CheckBox>
+                              </Border>
+                            </StackPanel>
+                          </StackPanel>
+                        </Border>
+                        <!-- The exporter still reads these three values; the fields above keep them in sync. -->
+                        <TextBox x:Name="MaxBytesBox" Text="68719476736" Visibility="Collapsed"/><TextBox x:Name="MaxSecondsBox" Text="86400" Visibility="Collapsed"/><TextBox x:Name="OverlapBox" Text="0" Visibility="Collapsed"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                          <Button x:Name="ExportButton" Click="Export_Click" IsEnabled="False" Style="{StaticResource PrimaryButton}" MinHeight="36" Padding="16,0" local:Ui.Radius="9">
+                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconExport}" Style="{StaticResource Icon}" Margin="0,0,8,0"/><TextBlock Text="{DynamicResource Loc1D0C705E6D1DC83B}"/></StackPanel>
+                          </Button>
+                          <Button x:Name="OpenExportButton" Content="{DynamicResource Loc8863740EB2039729}" Click="OpenExport_Click" IsEnabled="False" MinHeight="36" Padding="16,0" local:Ui.Radius="9"/>
+                        </StackPanel>
+                      </StackPanel>
+                      <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,16">
+                        <StackPanel>
+                          <DockPanel LastChildFill="True" Margin="0,0,0,12">
+                            <TextBlock Text="{DynamicResource Loc3DC92079EC9CBE06}" DockPanel.Dock="Left" Style="{StaticResource SectionTitle}" FontSize="14" Margin="0,0,14,0"/>
+                            <ComboBox x:Name="ReplayRevisionBox" DisplayMemberPath="Label" SelectionChanged="ReplayRevision_Changed" AutomationProperties.Name="{DynamicResource LocDF6FAAED8E937A61}"/>
+                          </DockPanel>
+                          <StackPanel Orientation="Horizontal">
+                            <Button x:Name="ReplayExportSubtitlesButton" Content="{DynamicResource LocB6F9CDCE098B05BC}" Click="ExportReplaySubtitles_Click" MinHeight="36" Padding="16,0" local:Ui.Radius="9" ToolTip="{DynamicResource LocEB90482A410A7C4E}"/>
+                            <Button x:Name="ReplayExportTextButton" Content="{DynamicResource LocC427FACC1C43327F}" Click="ExportReplayText_Click" MinHeight="36" Padding="16,0" local:Ui.Radius="9"/>
+                          </StackPanel>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel></ScrollViewer>
+                    <Border Grid.Column="1" Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="16,14,6,10">
+                      <DockPanel LastChildFill="True">
+                        <TextBlock Text="{DynamicResource LocF62360F6E574F0B5}" DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+                        <TextBox x:Name="ExportStatus" Style="{StaticResource PlainText}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="12" Text="{DynamicResource LocD737F7DF17D104CA}"/>
+                      </DockPanel>
+                    </Border>
+                  </Grid>
+                </TabItem>
+
+                <!-- 2 · Read-only replay list. The primary route is the review page; this view remains for its follow logic. -->
+                <TabItem Header="{DynamicResource LocD0D2FEE5C3D0B495}">
+                  <Grid x:Name="ReplayWorkspace">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <StackPanel Margin="22,12,22,8">
+                      <StackPanel Orientation="Horizontal">
+                        <Button Content="{DynamicResource Loc60ABACE075588A32}" Click="RefreshReplay_Click"/>
+                        <Button x:Name="ReplayCopyButton" Content="{DynamicResource Loc63D90D977348AB1F}" Click="CopyReplaySegment_Click" ToolTip="{DynamicResource Loc233C0FCD9C8C37C0}"/>
+                        <TextBlock x:Name="ReplayStatusText" Text="{DynamicResource Loc6C703469D43521EC}" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                      <Border Style="{StaticResource Well}" Padding="14,10" Margin="0,10,0,0"><TextBlock x:Name="CurrentSubtitleText" Text="{DynamicResource Loc1EF431F7C57DD1EB}" FontSize="16" MinHeight="24"/></Border>
+                    </StackPanel>
+                    <ListBox x:Name="ReplaySegmentsBox" Grid.Row="1" Margin="12,0,10,8" PreviewKeyDown="ReplaySegment_KeyDown" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Loc52CFC6D2DA836E2E}">
+                      <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}"><Setter Property="Padding" Value="10,7"/><EventSetter Event="PreviewMouseLeftButtonUp" Handler="ReplaySegment_Click"/></Style></ListBox.ItemContainerStyle>
+                      <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/><TextBlock Grid.Column="1" Text="{Binding Segment.Text}" FontSize="14" LineHeight="21"/></Grid></DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                  </Grid>
+                </TabItem>
+
+                <!-- 3 · Transcription workspace (review, local recognition, import) -->
+                <TabItem Header="{DynamicResource Loc4643795D74D56CB0}">
+                  <ContentControl x:Name="TranscriptionContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                </TabItem>
+
+                <!-- 4 · Log: drawn in the side panel so it can sit beside the meeting information. -->
+                <TabItem Header="Log" x:Name="MeetingLogTab"><Grid/></TabItem>
+              </TabControl>
+
+              <Border x:Name="MeetingLogPanel" Grid.Column="1" Width="380" Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Visibility="Collapsed">
+                <Grid>
+                  <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <DockPanel Margin="16,0,6,0" LastChildFill="False">
+                    <TextBlock Text="{DynamicResource Loc728D97F9CD4FA727}" DockPanel.Dock="Left" Style="{StaticResource SectionTitle}"/>
+                    <Button x:Name="ExportMeetingLogButton" DockPanel.Dock="Right" Content="{DynamicResource Loc2293ED3C33FE02AD}" Click="ExportMeetingLog_Click" IsEnabled="False" VerticalAlignment="Center"/>
+                    <Button x:Name="RefreshMeetingLogButton" DockPanel.Dock="Right" Content="{DynamicResource Loc13373EFB43AB2551}" Click="RefreshMeetingLog_Click" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBox x:Name="MeetingLogText" Grid.Row="1" Style="{StaticResource PlainText}" Margin="16,0,6,8" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="12"/>
+                  <TextBlock x:Name="MeetingLogExportStatus" Grid.Row="2" Margin="16,0,12,10" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                </Grid>
+              </Border>
+            </Grid>
+
+            <!-- One transport for the review page and the read-only replay list. -->
+            <Border x:Name="ReplayPlayerBar" Grid.Row="2" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="22,0,14,0" Height="56">
+              <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Button x:Name="PlaybackButton" Click="Playback_Click" IsEnabled="False" Style="{StaticResource PrimaryTransportButton}" ToolTip="{DynamicResource LocC3396195E91CCDD8}" AutomationProperties.Name="{DynamicResource LocC3396195E91CCDD8}"><Path Data="{StaticResource PlayPlaybackGeometry}" Width="13" Height="13" Margin="2,0,0,0" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
+                  <Button x:Name="PausePlaybackButton" Click="PausePlayback_Click" Style="{StaticResource TransportButton}" Width="30" ToolTip="{DynamicResource Loc17CC2D94EDAE7CFD}" AutomationProperties.Name="{DynamicResource Loc17CC2D94EDAE7CFD}"><Path x:Name="PauseReplayIcon" Data="M 1 0 H 6 V 16 H 1 Z M 10 0 H 15 V 16 H 10 Z" Width="11" Height="11" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
+                  <Button x:Name="StopPlaybackButton" Click="StopPlayback_Click" Style="{StaticResource TransportButton}" Width="30" Margin="0,0,10,0" ToolTip="{DynamicResource Loc0493B52724BE910D}" AutomationProperties.Name="{DynamicResource Loc0493B52724BE910D}"><Path Data="M 0 0 H 14 V 14 H 0 Z" Width="10" Height="10" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
+                  <Button x:Name="SkipBack10Button" Tag="-10" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="10" Forward="False" Width="24" Height="24"/></Button>
+                  <Button x:Name="SkipBack5Button" Tag="-5" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="5" Forward="False" Width="24" Height="24"/></Button>
+                  <Button x:Name="SkipForward5Button" Tag="5" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="5" Width="24" Height="24"/></Button>
+                  <Button x:Name="SkipForward10Button" Tag="10" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}" Margin="0"><local:SeekPlaybackIcon Seconds="10" Width="24" Height="24"/></Button>
+                </StackPanel>
+                <ComboBox x:Name="PlaybackSpeedBox" DockPanel.Dock="Right" Width="76" MinHeight="28" Height="28" Margin="12,0,0,0" SelectedIndex="2" SelectionChanged="PlaybackSpeed_Changed" VerticalAlignment="Center" ToolTip="{DynamicResource LocF7FBDB84467E7546}" AutomationProperties.Name="{DynamicResource LocF7FBDB84467E7546}">
+                  <ComboBoxItem Content="0.5x" Tag="0.5"/><ComboBoxItem Content="0.75x" Tag="0.75"/><ComboBoxItem Content="1x" Tag="1"/><ComboBoxItem Content="1.25x" Tag="1.25"/><ComboBoxItem Content="1.5x" Tag="1.5"/><ComboBoxItem Content="2x" Tag="2"/>
+                </ComboBox>
+                <TextBlock x:Name="ReplayTimeText" DockPanel.Dock="Right" Text="00:00:00.00 / 00:00:00.00" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                <Slider x:Name="ReplayPositionSlider" Margin="16,0,16,0" SmallChange="0.01" LargeChange="1" Minimum="0" Maximum="1" ValueChanged="ReplayPosition_Changed" IsMoveToPointEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc082D91BA3B9E5E5B}"/>
+              </DockPanel>
+            </Border>
+
+            <!-- No meeting selected: cover the idle workspace instead of showing a page of disabled controls. -->
+            <Border x:Name="MeetingEmptyState" Grid.RowSpan="3" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Path Data="{StaticResource IconFolder}" Style="{StaticResource Icon}" Stroke="{DynamicResource ControlBorderBrush}" StrokeThickness="1.3" Width="46" Height="46" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="MeetingEmptyTitle" Text="{DynamicResource LocDAB87FACF68EBB8D}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,16"/>
+                <Button x:Name="MeetingEmptyImportButton" Content="{DynamicResource Loc5D6F99F27AF4286C}" Click="ImportAudio_Click" IsEnabled="{Binding IsEnabled, ElementName=ImportAudioButton}" Margin="0" Padding="16,0" MinHeight="32" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Grid>
+      </TabItem>
+
+      <!-- 2 · Settings and diagnostics -->
+      <TabItem Header="{DynamicResource Loc7C6ECD5F2448788D}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,18">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="{DynamicResource Loc0B7E2876922E4662}" Style="{StaticResource GroupTitle}"/>
+              <Border Style="{StaticResource Group}">
+                <Border Style="{StaticResource LastRow}">
+                  <DockPanel LastChildFill="True">
+                    <Button x:Name="OpenDataRootButton" DockPanel.Dock="Right" Content="{DynamicResource LocDA99EA1331DC3046}" Click="OpenDataRoot_Click" Margin="0" VerticalAlignment="Center"/>
+                    <Button x:Name="DataRootButton" DockPanel.Dock="Right" Content="{DynamicResource Loc1195242447048F95}" Click="DataRoot_Click" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="DataRootText" FontFamily="{DynamicResource MonoFontFamily}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                  </DockPanel>
+                </Border>
+              </Border>
+
+              <TextBlock Text="{DynamicResource Loc86A63F23A076B11E}" Style="{StaticResource GroupTitle}" Margin="4,18,0,6"/>
+              <Border Style="{StaticResource Group}">
+                <StackPanel>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel LastChildFill="False"><TextBlock Text="{DynamicResource Loc788DB1CFEC2A3DB5}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                      <ListBox x:Name="ThemeBox" DockPanel.Dock="Right" Style="{StaticResource Segmented}" SelectedIndex="0" SelectionChanged="Theme_Changed" AutomationProperties.Name="{DynamicResource Loc788DB1CFEC2A3DB5}">
+                        <ListBoxItem Content="{DynamicResource LocAA0819DFC4D8D782}" MinWidth="72"/><ListBoxItem Content="{DynamicResource LocA6B75D0680322A61}" MinWidth="72"/>
+                      </ListBox>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel LastChildFill="False"><TextBlock Text="{DynamicResource Loc3D13868593AE4EEB}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                      <Button x:Name="LanguageButton" DockPanel.Dock="Right" Content="EN/中" Click="Language_Click" Margin="0" MinWidth="76" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc3D13868593AE4EEB}"/>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource LastRow}">
+                    <DockPanel LastChildFill="False"><TextBlock Text="{DynamicResource Loc078838DA4218490B}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                      <ComboBox x:Name="FontBox" DockPanel.Dock="Right" Width="290" SelectedIndex="0" SelectionChanged="Font_Changed" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc078838DA4218490B}">
+                        <ComboBoxItem Content="{DynamicResource LocB93F448BAB228991}" Tag="auto"/><ComboBoxItem Content="{DynamicResource Loc97D00F44A630513E}" Tag="system"/>
+                      </ComboBox>
+                    </DockPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Text="{DynamicResource Loc29FD9C201A770D5E}" Style="{StaticResource GroupTitle}" Margin="4,18,0,6"/>
+              <Border Style="{StaticResource Group}">
+                <Border Style="{StaticResource LastRow}" Padding="14,10"><TextBlock x:Name="EnvironmentText" Foreground="{DynamicResource MutedBrush}"/></Border>
+              </Border>
+            </StackPanel>
+
+            <DockPanel Grid.Column="2" LastChildFill="True">
+              <TextBlock Text="{DynamicResource LocA3FC7D6EE26B691B}" DockPanel.Dock="Top" Style="{StaticResource GroupTitle}"/>
+              <Border Style="{StaticResource Group}" Padding="14,10,6,10" MinHeight="320">
+                <TextBox x:Name="StatusBox" Style="{StaticResource PlainText}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="12" Text="{DynamicResource Loc23008AA194B21AE6}"/>
+              </Border>
+            </DockPanel>
+          </Grid>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
   </Grid>
 </Window>

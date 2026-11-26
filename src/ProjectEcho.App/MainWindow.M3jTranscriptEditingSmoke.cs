@@ -90,10 +90,14 @@ public partial class MainWindow
                 await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
                 Need(view.StartTimestampLabel.Text == (language == "en" ? "Start" : language == "zh-Hant" ? "開始" : "开始"),
                     "Timestamp label did not localize.");
-                Point left = view.StartTimestampBox.TranslatePoint(new Point(), view.SubtitleEditorGrid);
-                Point right = view.EditBox.TranslatePoint(new Point(), view.SubtitleEditorGrid);
-                Need(left.X + view.StartTimestampBox.ActualWidth <= right.X && view.StartTimestampBox.ActualWidth >= 100,
-                    "Timestamp fields are not visibly left of the text editor.");
+                // Editor column: start and end fields side by side, with the text editor below them.
+                Point start = view.StartTimestampBox.TranslatePoint(new Point(), view.ReviewEditorPanel);
+                Point end = view.EndTimestampBox.TranslatePoint(new Point(), view.ReviewEditorPanel);
+                Point text = view.EditBox.TranslatePoint(new Point(), view.ReviewEditorPanel);
+                Need(start.X + view.StartTimestampBox.ActualWidth <= end.X && start.Y + view.StartTimestampBox.ActualHeight <= text.Y &&
+                    end.X + view.EndTimestampBox.ActualWidth <= view.ReviewEditorPanel.ActualWidth + 1 &&
+                    view.StartTimestampBox.ActualWidth >= 100 && view.EditBox.IsVisible,
+                    "Timestamp fields are not laid out above the text editor inside the editor column.");
                 SaveLayoutImage(evidence, "draft-editor-" + language + ".png", 1, images);
             }
             ChangeLanguage("zh-CN", persist: false);

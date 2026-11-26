@@ -28,10 +28,11 @@ public partial class MainWindow
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
             Need(AutoStopCheckBox.IsVisible && AutoStopMinutesBox.IsVisible && AutoStopMinutesBox.IsEnabled,
                 "Automatic stop controls are hidden or disabled.");
-            var bounds = AutoStopMinutesBox.TransformToAncestor(RecordingBar).TransformBounds(
+            // Automatic end sits with the other per-meeting choices in the source card.
+            var bounds = AutoStopMinutesBox.TransformToAncestor(RecordingSourceCard).TransformBounds(
                 new Rect(0, 0, AutoStopMinutesBox.ActualWidth, AutoStopMinutesBox.ActualHeight));
-            Need(bounds.Left >= 0 && bounds.Right <= RecordingBar.ActualWidth && bounds.Bottom <= RecordingBar.ActualHeight,
-                "The threshold selector clips outside the recording bar.");
+            Need(bounds.Left >= 0 && bounds.Right <= RecordingSourceCard.ActualWidth && bounds.Bottom <= RecordingSourceCard.ActualHeight,
+                "The threshold selector clips outside the source card.");
             foreach (int index in new[] { 0, 1, 2 })
             {
                 AutoStopMinutesBox.SelectedIndex = index;

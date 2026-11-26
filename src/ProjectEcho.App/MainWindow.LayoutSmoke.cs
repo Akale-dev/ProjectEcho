@@ -50,7 +50,9 @@ public partial class MainWindow
                 {
                     NavigateTo(page);
                     await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render);
-                    if (ScopeText.IsVisible != (page is 0 or 4) || StopButton.IsVisible != (page == 0) || ReplayPlayerBar.IsVisible != (page == 5))
+                    // The start control belongs to the recording page; the shared transport to the replay list and the review page.
+                    bool transportPage = page == 5 || (page == 3 && transcriptionView?.WorkspaceTabs.SelectedIndex == 1);
+                    if (StartButton.IsVisible != (page == 0) || ReplayPlayerBar.IsVisible != transportPage)
                         throw new InvalidOperationException("录音栏/回听栏未限制在对应页面。");
                     SaveLayoutImage(directory, $"{size.Label}-page-{page + 1}-light.png", 1, files);
                     if (page == 3 && transcriptionView is not null)

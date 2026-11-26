@@ -47,6 +47,7 @@ public partial class MainWindow
     {
         if (RecordingProcessingStatus is null) return;
         RecordingProcessingHeading.Text = UiText.T("录后处理");
+        if (OpenProcessedMeetingButton is not null) OpenProcessedMeetingButton.IsEnabled = recordingProcessingDirectory is not null;
         RecordingProcessingMeetingText.Text = recordingProcessingDirectory is null ? UiText.T("尚无本次录音") :
             UiText.F($"本次录音：{(recordingProcessingTitle.Length == 0 ? UiText.T("未命名会议") : recordingProcessingTitle)}");
         // Display-only and memory-only: high-rate progress must not read a receipt or write a Log.

@@ -9,6 +9,8 @@ namespace ProjectEcho.App;
 public partial class MainWindow
 {
     private bool useDarkTheme;
+    private bool synchronizingTheme;
+    private bool synchronizingMeetingNav;
     private string recordingIndicatorState = "hidden";
 
     private void UpdateRecordingIndicator()
@@ -19,16 +21,38 @@ public partial class MainWindow
         string description = StateDescription();
         RecordingIndicator.ToolTip = PausedRecordingIndicator.ToolTip = description;
         System.Windows.Automation.AutomationProperties.SetHelpText(RecordNavigationButton, description);
+        // The capsule is shown on every page whenever a session exists or has just ended.
+        SessionStatePill.Visibility = next == "hidden" && state == SessionState.Idle ? Visibility.Collapsed : Visibility.Visible;
         if (recordingIndicatorState == next) return;
         recordingIndicatorState = next;
-        RecordingIndicator.BeginAnimation(OpacityProperty, null);
-        RecordingIndicator.Opacity = 1;
-        RecordingIndicator.Visibility = next is "recording" or "pending" ? Visibility.Visible : Visibility.Collapsed;
+        Ui.SetState(SessionStatePill, next);
+        RecordingLine.Visibility = next == "hidden" ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var dot in new[] { RecordingIndicator, SessionStateDot })
+        {
+            dot.BeginAnimation(OpacityProperty, null);
+            dot.Opacity = 1;
+            dot.Visibility = next is "recording" or "pending" ? Visibility.Visible : Visibility.Collapsed;
+            if (next == "pending") dot.Fill = Brushes.Goldenrod;
+            else dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentBrush");
+            if (next == "recording") dot.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(1, 0.3, TimeSpan.FromSeconds(0.65)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        }
         PausedRecordingIndicator.Visibility = next == "paused" ? Visibility.Visible : Visibility.Collapsed;
-        if (next == "pending") RecordingIndicator.Fill = Brushes.Goldenrod;
-        else RecordingIndicator.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "DangerBrush");
-        if (next == "recording") RecordingIndicator.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(1, 0.3, TimeSpan.FromSeconds(0.65)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+    }
+
+    // Presentation of the recorder panel: big timer, state line and which action row is shown.
+    private void UpdateRecorderPanel()
+    {
+        bool live = starting || state is SessionState.Recording or SessionState.Paused or SessionState.Stopping;
+        StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+        LiveControlsPanel.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        RecorderStateText.Text = StateDescription();
+        var elapsed = TimeSpan.FromMilliseconds(Math.Max(0, elapsedUs) / 1000d);
+        RecordingTimerText.Text = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+        RecordingTimerText.SetResourceReference(TextBlock.ForegroundProperty, live || elapsedUs > 0 ? "TextBrush" : "ControlBorderBrush");
+        RecorderStateText.SetResourceReference(TextBlock.ForegroundProperty, state == SessionState.Recording && !starting ? "AccentInkBrush" : "MutedBrush");
+        RecorderStateDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
+            state == SessionState.Recording && !starting ? "AccentBrush" : live ? "WarnBrush" : "FaintBrush");
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -45,7 +69,6 @@ public partial class MainWindow
         Height = Math.Min(Height, availableHeight);
     }
 
-    private bool libraryExpanded = true;
     private bool libraryRead;
 
     // Semantic destinations also keep deep links from export/transcription stable.
@@ -55,41 +78,80 @@ public partial class MainWindow
         if (page is 1 or 2 or 3 or 5)
         {
             MeetingTabs.SelectedIndex = page switch { 2 => 1, 3 => 3, 5 => 2, _ => 0 };
-            libraryExpanded = true;
         }
         UpdateNavigation();
+        EnsureTranscriptVersions();
+    }
+
+    // Opens the library on whichever meeting page is already showing; the first visit lands on listen and review.
+    private void ShowMeetingWorkspace()
+    {
+        MainTabs.SelectedIndex = 1;
+        UpdateNavigation();
+        EnsureMeetingSubtitles();
         EnsureTranscriptVersions();
     }
 
     private void UpdateNavigation()
     {
         RecordingBar.Visibility = MainTabs.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
-        LibraryListPanel.Visibility = libraryExpanded ? Visibility.Visible : Visibility.Collapsed;
-        LibraryNavigationButton.Content = libraryExpanded ? UiText.T("02   会议库   ▾") : UiText.T("02   会议库   ▸");
         PageContextText.Text = MainTabs.SelectedIndex switch { 0 => UiText.T("新会议录音"), 2 => UiText.T("诊断与设置"), _ => UiText.T("会议库") };
-        RecordNavigationButton.Background = (Brush)FindResource(MainTabs.SelectedIndex == 0 ? "SidebarSelectedBrush" : "SidebarBrush");
-        LibraryNavigationButton.Background = (Brush)FindResource(MainTabs.SelectedIndex == 1 ? "SidebarSelectedBrush" : "SidebarBrush");
-        SettingsNavigationButton.Background = (Brush)FindResource(MainTabs.SelectedIndex == 2 ? "SidebarSelectedBrush" : "SidebarBrush");
+        Ui.SetState(RecordNavigationButton, MainTabs.SelectedIndex == 0 ? "selected" : "");
+        Ui.SetState(LibraryNavigationButton, MainTabs.SelectedIndex == 1 ? "selected" : "");
+        if (MainTabs.SelectedIndex == 2) SettingsNavigationButton.SetResourceReference(BackgroundProperty, "SurfaceBrush");
+        else SettingsNavigationButton.ClearValue(BackgroundProperty);
+        UpdateMeetingChrome();
         if (initialized) UpdateLevelPreview();
     }
 
     private void LibraryNavigation_Click(object sender, RoutedEventArgs e)
     {
-        bool wasLibrary = MainTabs.SelectedIndex == 1;
         MainTabs.SelectedIndex = 1;
-        libraryExpanded = !libraryRead || !wasLibrary || !libraryExpanded;
         if (!libraryRead) RefreshRecovery_Click(this, e);
         UpdateNavigation();
     }
 
     private void MeetingTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (initialized && ReferenceEquals(e.Source, MeetingTabs) && MeetingTabs.SelectedIndex == 4) RefreshMeetingLog();
+        if (initialized && ReferenceEquals(e.Source, MeetingTabs) && MeetingTabs.SelectedIndex is 0 or 4) RefreshMeetingLog();
         if (initialized && ReferenceEquals(e.Source, MeetingTabs) && MeetingTabs.SelectedIndex is 2 or 3)
         {
             EnsureMeetingSubtitles();
             EnsureTranscriptVersions();
         }
+        if (ReferenceEquals(e.Source, MeetingTabs)) UpdateMeetingChrome();
+    }
+
+    // The four visible destinations map onto the existing meeting and transcription tab indexes.
+    private void MeetingNav_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!initialized || synchronizingMeetingNav || !ReferenceEquals(e.Source, MeetingNavBox) || MeetingNavBox.SelectedIndex < 0) return;
+        switch (MeetingNavBox.SelectedIndex)
+        {
+            case 0:
+                if (transcriptionView is { } review) review.WorkspaceTabs.SelectedIndex = 1;
+                MeetingTabs.SelectedIndex = 3; break;
+            case 1:
+                if (transcriptionView is { } recognition && recognition.WorkspaceTabs.SelectedIndex == 1) recognition.WorkspaceTabs.SelectedIndex = 0;
+                MeetingTabs.SelectedIndex = 3; break;
+            case 2: MeetingTabs.SelectedIndex = 1; break;
+            default: MeetingTabs.SelectedIndex = 0; break;
+        }
+        UpdateMeetingChrome();
+        EnsureTranscriptVersions();
+    }
+
+    private void UpdateMeetingChrome()
+    {
+        if (MeetingNavBox is null || MeetingLogPanel is null || ReplayPlayerBar is null) return;
+        int workspace = transcriptionView?.WorkspaceTabs.SelectedIndex ?? 1;
+        int destination = MeetingTabs.SelectedIndex switch { 0 or 4 => 3, 1 => 2, 2 => 0, _ => workspace == 1 ? 0 : 1 };
+        synchronizingMeetingNav = true;
+        try { MeetingNavBox.SelectedIndex = destination; }
+        finally { synchronizingMeetingNav = false; }
+        MeetingLogPanel.Visibility = MeetingTabs.SelectedIndex is 0 or 4 ? Visibility.Visible : Visibility.Collapsed;
+        ReplayPlayerBar.Visibility = MeetingTabs.SelectedIndex == 2 || (MeetingTabs.SelectedIndex == 3 && workspace == 1)
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Navigate_Click(object sender, RoutedEventArgs e)
@@ -135,6 +197,37 @@ public partial class MainWindow
         UpdateNavigation();
     }
 
+    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!initialized || synchronizingTheme || ThemeBox.SelectedIndex < 0 || useDarkTheme == (ThemeBox.SelectedIndex == 1)) return;
+        useDarkTheme = ThemeBox.SelectedIndex == 1;
+        ApplyVisualTheme();
+        UpdateNavigation();
+        SaveAppearance();
+    }
+
+    private void Font_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        // Nothing is bundled. "Automatic" merely prefers fonts the user has installed on this computer.
+        bool system = FontBox?.SelectedItem is ComboBoxItem { Tag: "system" };
+        Resources["AppFontFamily"] = new FontFamily(system ? "Segoe UI, Microsoft YaHei UI" : "SF Pro, PingFang SC, Segoe UI, Microsoft YaHei UI");
+        Resources["NumberFontFamily"] = new FontFamily(system ? "Segoe UI, Microsoft YaHei UI" : "SF Pro, Segoe UI, Microsoft YaHei UI");
+        SaveAppearance();
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void Maximize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        // A maximized custom-chrome window extends past the work area by its resize frame.
+        RootGrid.Margin = maximized ? new Thickness(7) : new Thickness(0);
+        MaximizeIcon.Data = (Geometry)FindResource(maximized ? "IconRestore" : "IconMaximize");
+    }
+
     protected override void OnInitialized(EventArgs e)
     {
         base.OnInitialized(e);
@@ -149,26 +242,54 @@ public partial class MainWindow
             Dispatcher.Invoke(ApplyVisualTheme);
     }
 
+    private static readonly string[] ThemeKeys =
+    {
+        "CanvasBrush", "ToolbarBrush", "ToolbarLineBrush", "SidebarBrush", "SidebarTextBrush", "SidebarSelectedBrush",
+        "SurfaceBrush", "TextBrush", "MutedBrush", "FaintBrush", "LineBrush", "StrokeBrush", "ControlBorderBrush",
+        "FillBrush", "SoftFillBrush", "WellBrush", "HoverBrush", "AccentBrush", "AccentSoftBrush", "AccentInkBrush",
+        "AccentTintBrush", "PrimaryBrush", "PrimaryTextBrush", "DangerBrush", "DangerTextBrush", "DangerSoftBrush",
+        "OkBrush", "OkTextBrush", "OkSoftBrush", "WarnBrush"
+    };
+    private static readonly string[] LightTheme =
+    {
+        "#FAF9F5", "#F0EEE6", "#DEDCD1", "#F5F4ED", "#141413", "#E3E1D7",
+        "#FFFFFF", "#141413", "#5E5D59", "#87867F", "#E8E6DC", "#E8E6DC", "#D1CFC5",
+        "#E8E6DC", "#F0EEE6", "#F5F4ED", "#12141413", "#D97757", "#F0EEE6", "#9F4324",
+        "#FBEFE9", "#141413", "#FAF9F5", "#C8463B", "#9B2C24", "#F7E4E1",
+        "#788C5D", "#3D5427", "#E3EBD8", "#C9A82D"
+    };
+    private static readonly string[] DarkTheme =
+    {
+        "#1F1E1D", "#262624", "#3D3D3A", "#232321", "#FAF9F5", "#3D3D3A",
+        "#2B2A28", "#FAF9F5", "#B0AEA5", "#87867F", "#3D3D3A", "#3D3D3A", "#5E5D59",
+        "#3D3D3A", "#353432", "#262624", "#1FFFFFFF", "#D97757", "#353432", "#F0A98F",
+        "#4A2E24", "#FAF9F5", "#141413", "#E0685C", "#F2A7A0", "#4A2623",
+        "#9DB37E", "#C4D7A9", "#33402A", "#D9BC4A"
+    };
+
     private void ApplyVisualTheme()
     {
+        if (ThemeBox is not null && ThemeBox.SelectedIndex != (useDarkTheme ? 1 : 0))
+        {
+            synchronizingTheme = true;
+            try { ThemeBox.SelectedIndex = useDarkTheme ? 1 : 0; }
+            finally { synchronizingTheme = false; }
+        }
         if (SystemParameters.HighContrast)
         {
-            foreach (var key in new[] { "CanvasBrush", "SurfaceBrush", "SidebarBrush", "AccentSoftBrush" })
+            foreach (var key in new[] { "CanvasBrush", "ToolbarBrush", "SidebarBrush", "SurfaceBrush", "FillBrush", "SoftFillBrush", "WellBrush", "AccentSoftBrush", "AccentTintBrush", "DangerSoftBrush", "OkSoftBrush", "HoverBrush" })
                 Resources[key] = SystemColors.WindowBrush;
-            foreach (var key in new[] { "TextBrush", "MutedBrush", "SidebarTextBrush", "LineBrush" })
+            foreach (var key in new[] { "TextBrush", "MutedBrush", "FaintBrush", "SidebarTextBrush", "LineBrush", "StrokeBrush", "ToolbarLineBrush", "ControlBorderBrush", "AccentInkBrush", "DangerTextBrush", "OkTextBrush", "OkBrush", "WarnBrush" })
                 Resources[key] = SystemColors.WindowTextBrush;
-            foreach (var key in new[] { "AccentBrush", "DangerBrush", "SidebarSelectedBrush" })
+            foreach (var key in new[] { "AccentBrush", "DangerBrush", "SidebarSelectedBrush", "PrimaryBrush" })
                 Resources[key] = SystemColors.HighlightBrush;
-            Resources["AccentTextBrush"] = SystemColors.HighlightTextBrush;
+            Resources["AccentTextBrush"] = Resources["PrimaryTextBrush"] = SystemColors.HighlightTextBrush;
             return;
         }
 
-        var colors = useDarkTheme
-            ? new[] { "#152128", "#1E2E36", "#EBF2F5", "#B1C3CD", "#3C505B", "#237F80", "#203F43", "#B94759", "#101C23", "#D9E7EC", "#235660" }
-            : new[] { "#F2F5F7", "#FFFFFF", "#192E3A", "#5C6F7B", "#D8E1E6", "#126F70", "#E9F4F2", "#B43748", "#152F3B", "#D9E7EC", "#235660" };
-        var keys = new[] { "CanvasBrush", "SurfaceBrush", "TextBrush", "MutedBrush", "LineBrush", "AccentBrush", "AccentSoftBrush", "DangerBrush", "SidebarBrush", "SidebarTextBrush", "SidebarSelectedBrush" };
-        for (var index = 0; index < keys.Length; index++)
-            Resources[keys[index]] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[index]));
+        var colors = useDarkTheme ? DarkTheme : LightTheme;
+        for (var index = 0; index < ThemeKeys.Length; index++)
+            Resources[ThemeKeys[index]] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[index]));
         Resources["AccentTextBrush"] = Brushes.White;
     }
 }

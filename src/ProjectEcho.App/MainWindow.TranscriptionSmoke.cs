@@ -19,6 +19,8 @@ public partial class MainWindow
         renderedMeetings[meeting] = currentMix;
         SelectMeeting(meeting);
         var view = transcriptionView!;
+        // A meeting now opens on the review page, which reads its transcript versions first.
+        await transcriptWork.WaitAsync(TimeSpan.FromSeconds(20));
         if (!StartButton.IsEnabled || view.RunWhisperButton.IsEnabled != true || host is not null || microphoneEnabled)
             throw new InvalidDataException("M3 初始化阻塞录音或产生采集。");
         importFile = Path.Combine(fixture, "test.srt");

@@ -60,16 +60,16 @@ public partial class MainWindow
         {
             ChangeLanguage(language, persist: false);
             NavigateTo(4); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
-            var sidebarLeftEdges = new List<double>();
-            foreach (var navigationButton in new[] { RecordNavigationButton, LibraryNavigationButton, ImportAudioButton, SettingsNavigationButton, LanguageButton })
+            // Navigation is in the toolbar and the language control on this settings page; both stay reachable at minimum size.
+            foreach (var navigationButton in new[] { RecordNavigationButton, LibraryNavigationButton, SettingsNavigationButton, LanguageButton })
             {
-                var presenter = FindContent(navigationButton) ?? throw new InvalidDataException("Missing sidebar content presenter.");
-                if (presenter.HorizontalAlignment != HorizontalAlignment.Left)
-                    throw new InvalidDataException("Sidebar template ignored left content alignment: " + navigationButton.Name);
-                sidebarLeftEdges.Add(presenter.TranslatePoint(new Point(), this).X);
+                Point origin = navigationButton.TranslatePoint(new Point(), this);
+                if (!navigationButton.IsVisible || FindContent(navigationButton) is null || origin.X < 0 ||
+                    origin.X + navigationButton.ActualWidth > ActualWidth + 1)
+                    throw new InvalidDataException("Navigation or language control is not reachable from the settings page: " + navigationButton.Name);
             }
-            if (sidebarLeftEdges.Max() - sidebarLeftEdges.Min() > 2 || !Equals(LanguageButton.Content, "EN/中"))
-                throw new InvalidDataException("Sidebar labels do not share a left edge or the invariant language label changed.");
+            if (!Equals(LanguageButton.Content, "EN/中"))
+                throw new InvalidDataException("The invariant language label changed.");
             string expected = language switch { "en" => "Open data folder", "zh-Hant" => "打開數據目錄", _ => "打开数据目录" };
             if (!Equals(OpenDataRootButton.Content, expected))
                 throw new InvalidDataException($"Static UI resource did not change: {language} / {OpenDataRootButton.Content}");

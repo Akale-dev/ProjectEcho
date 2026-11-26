@@ -45,12 +45,21 @@ public partial class MainWindow
         private TranscriptSegment DisplaySegment => Draft?.TryGetSegment(Segment, out var updated, out _) == true ? updated : Segment;
         public string TimeLabel => DisplaySegment.StartMs is { } ms ? TimelineTimestamp.FromMilliseconds(ms) : UiText.T("无时间");
         public string Label => $"{Title} · {TimeLabel} · {Draft?.InputFor(Segment).Text ?? Segment.Text}";
+        public string Text => Draft?.InputFor(Segment).Text ?? Segment.Text;
+        private bool isPlaying;
+        // Display only: marks the cue under the playback position on the review page.
+        public bool IsPlaying
+        {
+            get => isPlaying;
+            set { if (isPlaying == value) return; isPlaying = value; PropertyChanged?.Invoke(this, new(nameof(IsPlaying))); }
+        }
         public string? TimingIssue => (Draft ?? new(Revision)).TimingErrorFor(Segment, audioDuration?.Invoke()) is { } issue ? UiText.T(issue) : null;
         public bool HasTimingIssue => TimingIssue is not null;
         public event PropertyChangedEventHandler? PropertyChanged;
         public void RefreshDraftLabel()
         {
             PropertyChanged?.Invoke(this, new(nameof(Label)));
+            PropertyChanged?.Invoke(this, new(nameof(Text)));
             PropertyChanged?.Invoke(this, new(nameof(TimeLabel)));
             PropertyChanged?.Invoke(this, new(nameof(TimingIssue)));
             PropertyChanged?.Invoke(this, new(nameof(HasTimingIssue)));
@@ -68,7 +77,7 @@ public partial class MainWindow
         view.RefreshButton.Click += (_, _) => StartTranscriptWork(() => LoadTranscriptVersionsAsync(), reportReviewErrors: true);
         view.WorkspaceTabs.SelectionChanged += (_, e) =>
         {
-            if (ReferenceEquals(e.Source, view.WorkspaceTabs)) EnsureTranscriptVersions();
+            if (ReferenceEquals(e.Source, view.WorkspaceTabs)) { EnsureTranscriptVersions(); UpdateMeetingChrome(); }
         };
         view.RevisionBox.SelectionChanged += (_, _) =>
         {

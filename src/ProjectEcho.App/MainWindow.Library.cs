@@ -58,7 +58,7 @@ public partial class MainWindow
             transcriptionView!.WorkspaceTabs.SelectedIndex = 0;
             NavigateTo(3);
         }
-        else NavigateTo(1);
+        else ShowMeetingWorkspace();
     }
 
     private void MeetingNavigation_Click(object sender, MouseButtonEventArgs e)
@@ -111,7 +111,6 @@ public partial class MainWindow
             if (dialog.ShowDialog() == true)
             {
                 libraryQuery = dialog.Query;
-                libraryExpanded = true;
                 RefreshRecovery_Click(this, new RoutedEventArgs());
                 MainTabs.SelectedIndex = 1;
                 UpdateNavigation();

@@ -69,10 +69,10 @@ public partial class MainWindow
         smoothSamples.Add(new { Phase = "remote-release", Values = release.Remote });
         foreach (var meter in new[] { RemoteLevel, MicLevel })
         {
-            meter.ApplyTemplate();
-            Need(ReferenceEquals(meter.Style, FindResource("ContinuousAudioMeter")) &&
-                meter.Template.FindName("PART_Indicator", meter) is Border { Background: SolidColorBrush, Child: null },
-                "Audio level display is not the dedicated continuous solid-fill ProgressBar template.");
+            // The level display is the segmented peak-hold meter: same 0..1 value contract, solid brushes, held peak never below the level.
+            Need(meter is PeakMeter { Minimum: 0, Maximum: 1, NormalBrush: SolidColorBrush, TrackBrush: SolidColorBrush, PeakBrush: SolidColorBrush } &&
+                meter.HeldPeak >= meter.Value - 0.0001 && meter.HeldPeak <= 1,
+                "Audio level display is not the dedicated segmented peak-hold meter.");
         }
 
         MicControlButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await SettleAsync();

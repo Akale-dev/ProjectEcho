@@ -3,115 +3,187 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:ProjectEcho.App">
  <AdornerDecorator><Grid>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <TextBlock x:Name="MeetingText" Visibility="Collapsed" Text="{DynamicResource Loc517D4FE75F371071}" FontWeight="SemiBold" Margin="0,0,0,8"/>
-  <TabControl x:Name="WorkspaceTabs" Grid.Row="1" Padding="12" SelectedIndex="1">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <TextBlock x:Name="MeetingText" Grid.ColumnSpan="2" Visibility="Collapsed" Text="{DynamicResource Loc517D4FE75F371071}" FontWeight="SemiBold" Margin="22,10,22,0"/>
+
+  <!-- Index 0 local recognition, 1 review, 2 kept for existing navigation: its import form lives in the side panel. -->
+  <TabControl x:Name="WorkspaceTabs" Grid.Row="1" Style="{StaticResource PlainTabs}" SelectedIndex="1">
    <TabItem Header="{DynamicResource Loc3E6500E922D730FF}">
-    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,12,0,0">
-     <TextBlock Text="{DynamicResource LocDA6102899924EA60}" FontSize="19" FontWeight="SemiBold"/>
-     <TextBlock Text="{DynamicResource LocFB7E5BA263A597EC}" Margin="0,6,0,14"/>
-     <TextBlock x:Name="AudioReadinessText" Margin="0,0,0,12" Padding="5" Visibility="Collapsed"/>
-     <WrapPanel><Button x:Name="WhisperExeButton" Content="{DynamicResource Loc280BFFE6F9DED972}"/><Button x:Name="WhisperExeHelpButton" Content="{DynamicResource Loc39009BBBE3C31B17}"/><TextBlock x:Name="WhisperExeText" Text="{DynamicResource Loc37310B8A853FF4C0}" VerticalAlignment="Center" MaxWidth="500"/></WrapPanel>
-     <WrapPanel><Button x:Name="WhisperModelButton" Content="{DynamicResource Loc4607FBFD0551A50F}"/><Button x:Name="WhisperModelHelpButton" Content="{DynamicResource Loc39009BBBE3C31B17}"/><TextBlock x:Name="WhisperModelText" Text="{DynamicResource Loc4B50C9FA24DCAFA3}" VerticalAlignment="Center" MaxWidth="500"/></WrapPanel>
-     <CheckBox x:Name="ModelLicenseBox" Content="{DynamicResource Loc784058B1A566C2AD}" Margin="0,0,0,12"/>
-     <WrapPanel><TextBlock Text="{DynamicResource Loc3E2D73736FAA4C00}" VerticalAlignment="Center"/><ComboBox x:Name="LanguageBox" Width="150" SelectedIndex="0"><ComboBoxItem Content="{DynamicResource Loc7EB336E42CB5076B}" Tag="auto"/><ComboBoxItem Content="{DynamicResource Loc72726D8818F69306}" Tag="zh"/><ComboBoxItem Content="English" Tag="en"/></ComboBox></WrapPanel>
-     <Grid x:Name="HardwareConfigurationRow" Margin="0,10,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <StackPanel Margin="0,0,16,0"><TextBlock Text="{DynamicResource Loc3A32252F83C3D832}" Margin="0,0,0,4"/>
-     <ComboBox x:Name="HardwareBox" SelectedIndex="0" MinWidth="220" Margin="0">
-      <ComboBoxItem Content="{DynamicResource Loc846778FD8A2A9FE1}" Tag="Cpu"/>
-      <ComboBoxItem Content="{DynamicResource LocE8F1E35A015D94B6}" Tag="Auto"/>
-      <ComboBoxItem Content="{DynamicResource LocFE390A806EDE6FF2}" Tag="Vulkan"/>
-     </ComboBox></StackPanel>
-     <StackPanel Grid.Column="1" Margin="0,0,16,0"><TextBlock Text="{DynamicResource Loc290505A7FF3514D5}" Margin="0,0,0,4"/><TextBox x:Name="ThreadsBox" Text="2" MaxLength="2" AutomationProperties.Name="{DynamicResource Loc290505A7FF3514D5}"/></StackPanel>
-     <StackPanel Grid.Column="2"><TextBlock Text="{DynamicResource LocC2A624809303D3A9}" Margin="0,0,0,4"/><TextBox x:Name="GpuDeviceBox" Text="0" MaxLength="2" AutomationProperties.Name="{DynamicResource LocC2A624809303D3A9}"/></StackPanel>
-     </Grid>
-     <TextBlock Text="{DynamicResource LocDB5B6205EA938F57}" TextWrapping="Wrap" Margin="0,4,0,8" Opacity="0.75"/>
-     <TextBlock Text="{DynamicResource LocD4F9EBF68D497070}" Margin="0,12,0,4"/>
-     <TextBox x:Name="InitialPromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="76" VerticalScrollBarVisibility="Auto" MaxLength="4000" AutomationProperties.Name="{DynamicResource LocD4F9EBF68D497070}"/>
-     <TextBlock Text="{DynamicResource LocEC13F98115D9D5DB}" TextWrapping="Wrap" Margin="0,4,0,10" Opacity="0.75"/>
-     <WrapPanel><Button x:Name="RunWhisperButton" Content="{DynamicResource Loc1604C67349FD2F04}" Style="{StaticResource PrimaryButton}"/><Button x:Name="SaveConfigurationButton" Content="{DynamicResource LocFB64D98E27D48E95}"/></WrapPanel>
-     <TextBlock Text="{DynamicResource Loc0130625C09E98F25}"/>
-    </StackPanel></ScrollViewer>
-   </TabItem>
-   <TabItem Header="{DynamicResource LocA500D66C17CF2736}">
-    <Grid Margin="0,8,0,0">
-     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <ScrollViewer x:Name="ReviewBodyScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="22,16"><StackPanel>
+     <TextBlock Text="{DynamicResource Loc359681D99181388A}" Style="{StaticResource SectionTitle}" FontSize="14" Margin="0,0,0,12"/>
+     <TextBlock x:Name="AudioReadinessText" Margin="0,0,0,12" Padding="12,8" Visibility="Collapsed"/>
+     <Border Style="{StaticResource Group}">
       <StackPanel>
-     <StackPanel x:Name="ReviewHeaderPanel">
-      <DockPanel><Button x:Name="RefreshButton" Content="{DynamicResource LocB54FCCE8D92A39CF}" DockPanel.Dock="Left"/><ComboBox x:Name="RevisionBox" DisplayMemberPath="Label" ToolTip="{DynamicResource Loc20392C4EE9287E9A}"/></DockPanel>
-      <DockPanel x:Name="ReviewSearchRow" Height="32" Margin="0,4,0,4"><Button x:Name="SearchButton" Content="{DynamicResource Loc44CE7AE909BBB28B}" DockPanel.Dock="Right" Height="32" MinHeight="0" Padding="12,3" Margin="8,0,0,0"/><TextBox x:Name="SearchBox" Height="32" MinHeight="0" Padding="8,3" AcceptsReturn="False" ToolTip="{DynamicResource LocA8085407611A2C4A}"/></DockPanel>
-      <CheckBox x:Name="AllMeetingsBox" Content="{DynamicResource Loc473292021E58B242}" Margin="0,0,0,6"/>
-     </StackPanel>
-     <ListBox x:Name="SegmentsBox" Height="160" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" PreviewKeyDown="Segments_KeyDown">
-      <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><EventSetter Event="PreviewMouseLeftButtonUp" Handler="Segment_MouseLeftButtonUp"/></Style></ListBox.ItemContainerStyle>
-      <ListBox.ItemTemplate><DataTemplate>
-       <Border x:Name="TimingHighlight" Background="Transparent" CornerRadius="3" ToolTip="{Binding TimingIssue}">
-        <TextBlock x:Name="SubtitleLabel" Text="{Binding Label}" TextWrapping="Wrap" Margin="6"/>
+       <Border Style="{StaticResource Row}" Padding="14,0,8,0">
+        <DockPanel LastChildFill="True">
+         <TextBlock Text="{DynamicResource Loc78A7F252A6CBA380}" DockPanel.Dock="Left" Width="44" VerticalAlignment="Center"/>
+         <Button x:Name="WhisperExeHelpButton" DockPanel.Dock="Right" Content="{DynamicResource Loc39009BBBE3C31B17}" Margin="0" VerticalAlignment="Center"/>
+         <Button x:Name="WhisperExeButton" DockPanel.Dock="Right" Content="{DynamicResource Loc280BFFE6F9DED972}" VerticalAlignment="Center"/>
+         <TextBlock x:Name="WhisperExeText" Text="{DynamicResource Loc37310B8A853FF4C0}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
        </Border>
-       <DataTemplate.Triggers><DataTrigger Binding="{Binding HasTimingIssue}" Value="True">
-        <Setter TargetName="TimingHighlight" Property="Background" Value="#FFFFE1E1"/>
-        <Setter TargetName="SubtitleLabel" Property="Foreground" Value="#FF742727"/>
-       </DataTrigger></DataTemplate.Triggers>
-      </DataTemplate></ListBox.ItemTemplate>
-     </ListBox>
-     <StackPanel x:Name="ReviewEditorPanel">
-      <Grid x:Name="SubtitleEditorGrid" Margin="0,6,0,0">
-       <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-       <Grid Margin="0,0,10,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock x:Name="StartTimestampLabel" VerticalAlignment="Center" Margin="0,0,5,5"/>
-        <local:FixedTimestampEditor x:Name="StartTimestampBox" Grid.Column="1" Margin="0,0,0,5"/>
-        <TextBlock x:Name="EndTimestampLabel" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,5,0"/>
-        <local:FixedTimestampEditor x:Name="EndTimestampBox" Grid.Row="1" Grid.Column="1"/>
-       </Grid>
-       <TextBox x:Name="EditBox" Grid.Column="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="65" Height="65" VerticalScrollBarVisibility="Auto" MaxLength="100000"/>
-      </Grid>
-      <WrapPanel Margin="0,6,0,0"><Button x:Name="SaveRevisionButton" Content="{DynamicResource Loc001160AB52A7C2D1}"/><Button x:Name="CopySegmentButton" Content="{DynamicResource Loc63D90D977348AB1F}" ToolTip="{DynamicResource LocFB0C048039205276}"/><Button x:Name="SeekButton" Content="{DynamicResource Loc03C50FD4658C3D91}"/><StackPanel Orientation="Horizontal"><Button x:Name="FindTimingErrorButton"/><Button x:Name="ExportSubtitlesButton" Content="{DynamicResource LocB6F9CDCE098B05BC}"/></StackPanel><Button x:Name="ExportTextButton" Content="{DynamicResource LocC427FACC1C43327F}"/></WrapPanel>
-     </StackPanel>
-      </StackPanel>
-     </ScrollViewer>
-     <Border Grid.Row="1" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,0">
-      <StackPanel>
-       <DockPanel><TextBlock x:Name="PlaybackTimeText" Text="00:00:00.00 / 00:00:00.00" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0"/><Slider x:Name="PlaybackPositionSlider" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="1" IsMoveToPointEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc83EF2AD3A861021A}"/></DockPanel>
-       <WrapPanel Margin="0,5,0,0">
-        <Button x:Name="PlayListeningButton" Style="{StaticResource PrimaryTransportButton}" ToolTip="{DynamicResource LocC3396195E91CCDD8}" AutomationProperties.Name="{DynamicResource LocC3396195E91CCDD8}"><Path Data="{StaticResource PlayPlaybackGeometry}" Width="16" Height="16" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
-        <Button x:Name="PauseListeningButton" Style="{StaticResource TransportButton}" ToolTip="{DynamicResource Loc17CC2D94EDAE7CFD}" AutomationProperties.Name="{DynamicResource Loc17CC2D94EDAE7CFD}"><Path x:Name="PauseListeningIcon" Data="M 1 0 H 6 V 16 H 1 Z M 10 0 H 15 V 16 H 10 Z" Width="16" Height="16" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
-        <Button x:Name="StopListeningButton" Style="{StaticResource TransportButton}" ToolTip="{DynamicResource Loc0493B52724BE910D}" AutomationProperties.Name="{DynamicResource Loc0493B52724BE910D}"><Path Data="M 0 0 H 14 V 14 H 0 Z" Width="14" Height="14" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
-        <ComboBox x:Name="PlaybackSpeedBox" Width="85" SelectedIndex="2" ToolTip="{DynamicResource LocF7FBDB84467E7546}"><ComboBoxItem Content="0.5×" Tag="0.5"/><ComboBoxItem Content="0.75×" Tag="0.75"/><ComboBoxItem Content="1×" Tag="1"/><ComboBoxItem Content="1.25×" Tag="1.25"/><ComboBoxItem Content="1.5×" Tag="1.5"/><ComboBoxItem Content="2×" Tag="2"/></ComboBox>
-        <TextBlock Text="{DynamicResource LocD6529CBBD21874E2}" VerticalAlignment="Center" FontSize="11" Margin="8,0,0,0"/>
-       </WrapPanel>
+       <Border Style="{StaticResource Row}" Padding="14,0,8,0">
+        <DockPanel LastChildFill="True">
+         <TextBlock Text="{DynamicResource LocC98E118E0A43F078}" DockPanel.Dock="Left" Width="44" VerticalAlignment="Center"/>
+         <Button x:Name="WhisperModelHelpButton" DockPanel.Dock="Right" Content="{DynamicResource Loc39009BBBE3C31B17}" Margin="0" VerticalAlignment="Center"/>
+         <Button x:Name="WhisperModelButton" DockPanel.Dock="Right" Content="{DynamicResource Loc4607FBFD0551A50F}" VerticalAlignment="Center"/>
+         <TextBlock x:Name="WhisperModelText" Text="{DynamicResource Loc4B50C9FA24DCAFA3}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
+       </Border>
+       <Border Style="{StaticResource LastRow}" Padding="14,10">
+        <CheckBox x:Name="ModelLicenseBox"><TextBlock Text="{DynamicResource Loc784058B1A566C2AD}"/></CheckBox>
+       </Border>
       </StackPanel>
      </Border>
-    </Grid>
-   </TabItem>
-   <TabItem Header="{DynamicResource Loc99EA4EB88E0C48A9}">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="0,12,0,0">
-     <TextBlock Text="{DynamicResource Loc9C1A34D24B82B069}" FontSize="19" FontWeight="SemiBold"/>
-     <TextBlock Text="{DynamicResource Loc8F3DD0BE5C8ABEB3}" Margin="0,6,0,16"/>
-     <WrapPanel><Button x:Name="ImportFileButton" Content="{DynamicResource Loc40E20DB53EA929F5}"/><TextBlock x:Name="ImportFileText" Text="{DynamicResource LocC5768CA9726CD839}" VerticalAlignment="Center" MaxWidth="540"/></WrapPanel>
-     <TextBlock Text="{DynamicResource Loc9C7340A5EA05AD7F}"/><TextBox x:Name="ProviderBox" Text="{DynamicResource Loc529B82F82D41191B}" MaxLength="100" Margin="0,4,0,12"/>
-     <Expander Header="{DynamicResource Loc3E8AA65611E948D0}" Margin="0,0,0,12">
-      <StackPanel Margin="0,12,0,0">
-       <TextBlock Text="{DynamicResource Loc2AAEFC4DF5D9014C}"/>
-       <WrapPanel><Button x:Name="MappingFileButton" Content="{DynamicResource LocC85C754A31EC2628}"/><Button x:Name="ClearMappingButton" Content="{DynamicResource Loc22008BF6F95756A6}"/></WrapPanel>
-       <TextBlock x:Name="MappingFileText" Text="{DynamicResource LocD57AC525CAC68D60}"/>
-       <TextBlock Text="{DynamicResource Loc281FB9E895AD8DB0}" Margin="0,8,0,0"/><TextBox x:Name="PartBox" MaxLength="200"/>
-      </StackPanel>
-     </Expander>
-     <Button x:Name="ImportButton" Content="{DynamicResource Loc26FA44ADE0B35161}" HorizontalAlignment="Left"/>
+     <StackPanel Margin="0,14,0,0" HorizontalAlignment="Left" Width="160"><TextBlock Text="{DynamicResource Loc3E2D73736FAA4C00}" Style="{StaticResource FieldLabel}"/>
+      <ComboBox x:Name="LanguageBox" SelectedIndex="0"><ComboBoxItem Content="{DynamicResource Loc7EB336E42CB5076B}" Tag="auto"/><ComboBoxItem Content="{DynamicResource Loc72726D8818F69306}" Tag="zh"/><ComboBoxItem Content="English" Tag="en"/></ComboBox></StackPanel>
+     <Grid x:Name="HardwareConfigurationRow" Margin="0,12,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="*" MaxWidth="300"/><ColumnDefinition Width="12"/><ColumnDefinition Width="88"/><ColumnDefinition Width="12"/><ColumnDefinition Width="88"/><ColumnDefinition Width="0.001*"/></Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="2"><TextBlock Text="{DynamicResource Loc3A32252F83C3D832}" Style="{StaticResource FieldLabel}"/>
+       <ComboBox x:Name="HardwareBox" SelectedIndex="0">
+        <ComboBoxItem Content="{DynamicResource Loc846778FD8A2A9FE1}" Tag="Cpu"/>
+        <ComboBoxItem Content="{DynamicResource LocE8F1E35A015D94B6}" Tag="Auto"/>
+        <ComboBoxItem Content="{DynamicResource LocFE390A806EDE6FF2}" Tag="Vulkan"/>
+       </ComboBox></StackPanel>
+      <StackPanel Grid.Column="4"><TextBlock Text="{DynamicResource Loc290505A7FF3514D5}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="ThreadsBox" Text="2" MaxLength="2" AutomationProperties.Name="{DynamicResource Loc290505A7FF3514D5}"/></StackPanel>
+      <StackPanel Grid.Column="6"><TextBlock Text="{DynamicResource LocC2A624809303D3A9}" Style="{StaticResource FieldLabel}" TextWrapping="NoWrap"/><TextBox x:Name="GpuDeviceBox" Text="0" MaxLength="2" AutomationProperties.Name="{DynamicResource LocC2A624809303D3A9}"/></StackPanel>
+     </Grid>
+     <TextBlock Text="{DynamicResource LocD4F9EBF68D497070}" Style="{StaticResource FieldLabel}" Margin="0,14,0,5"/>
+     <TextBox x:Name="InitialPromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="76" VerticalScrollBarVisibility="Auto" MaxLength="4000" AutomationProperties.Name="{DynamicResource LocD4F9EBF68D497070}"/>
+     <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+      <Button x:Name="RunWhisperButton" Content="{DynamicResource Loc1604C67349FD2F04}" Style="{StaticResource PrimaryButton}" MinHeight="36" Padding="18,0" local:Ui.Radius="9"/>
+      <Button x:Name="SaveConfigurationButton" Content="{DynamicResource LocFB64D98E27D48E95}" MinHeight="36" Padding="16,0" local:Ui.Radius="9"/>
+     </StackPanel>
     </StackPanel></ScrollViewer>
    </TabItem>
+
+   <TabItem Header="{DynamicResource LocA500D66C17CF2736}">
+    <ScrollViewer x:Name="ReviewBodyScroller" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <StackPanel x:Name="ReviewHeaderPanel" Margin="22,9,14,9">
+       <DockPanel LastChildFill="True">
+        <Button x:Name="RefreshButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" Margin="0,0,8,0" ToolTip="{DynamicResource LocB54FCCE8D92A39CF}" AutomationProperties.Name="{DynamicResource LocB54FCCE8D92A39CF}"><Path Data="{StaticResource IconRefresh}" Style="{StaticResource Icon}"/></Button>
+        <Button x:Name="ExportTextButton" DockPanel.Dock="Right" Content="{DynamicResource LocC427FACC1C43327F}" Margin="8,0,0,0"/>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0"><Button x:Name="FindTimingErrorButton"/><Button x:Name="ExportSubtitlesButton" Content="{DynamicResource LocB6F9CDCE098B05BC}" Margin="0"/></StackPanel>
+        <ComboBox x:Name="RevisionBox" DisplayMemberPath="Label" ToolTip="{DynamicResource Loc20392C4EE9287E9A}"/>
+       </DockPanel>
+       <DockPanel x:Name="ReviewSearchRow" Height="32" Margin="0,7,0,0" LastChildFill="True">
+        <CheckBox x:Name="AllMeetingsBox" DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" ToolTip="{DynamicResource Loc473292021E58B242}"><TextBlock Text="{DynamicResource Loc74887895EA6D13E0}" Foreground="{DynamicResource MutedBrush}"/></CheckBox>
+        <Button x:Name="SearchButton" DockPanel.Dock="Right" Content="{DynamicResource Loc44CE7AE909BBB28B}" Height="32" MinHeight="0" Margin="8,0,0,0"/>
+        <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" Height="32" MinHeight="0" AcceptsReturn="False" Tag="{DynamicResource Loc2DCB0DE2B46FACCF}" ToolTip="{DynamicResource LocA8085407611A2C4A}"/>
+       </DockPanel>
+      </StackPanel>
+      <Grid Grid.Row="1">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
+       <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="12,8,8,0">
+        <ListBox x:Name="SegmentsBox" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" PreviewKeyDown="Segments_KeyDown">
+         <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}"><Setter Property="Padding" Value="0"/><EventSetter Event="PreviewMouseLeftButtonUp" Handler="Segment_MouseLeftButtonUp"/>
+          <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/></Trigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
+         <ListBox.ItemTemplate><DataTemplate>
+          <Border x:Name="TimingHighlight" Background="Transparent" CornerRadius="6" Padding="10,6" ToolTip="{Binding TimingIssue}">
+           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="88"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel Margin="0,2,0,0">
+             <TextBlock x:Name="TimeText" Text="{Binding TimeLabel}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap"/>
+             <TextBlock x:Name="TitleText" Text="{Binding Title}" FontSize="11" Foreground="{DynamicResource FaintBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,1,6,0" Visibility="{Binding IsChecked, ElementName=AllMeetingsBox, Converter={StaticResource VisibleWhenTrue}}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1">
+             <TextBlock x:Name="SubtitleLabel" Text="{Binding Text}" FontSize="14" LineHeight="21" TextWrapping="Wrap"/>
+             <TextBlock x:Name="IssueText" Text="{Binding TimingIssue}" FontSize="12" Foreground="#FF742727" Margin="0,2,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+            <Border x:Name="PlayingTag" Grid.Column="2" Style="{StaticResource Pill}" Background="{DynamicResource OkSoftBrush}" Margin="8,1,0,0" VerticalAlignment="Top" Visibility="Collapsed"><TextBlock Text="{DynamicResource LocE6666B2EB3327899}" FontSize="11" Foreground="{DynamicResource OkTextBrush}" VerticalAlignment="Center"/></Border>
+           </Grid>
+          </Border>
+          <DataTemplate.Triggers>
+           <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+            <Setter TargetName="TimingHighlight" Property="Background" Value="{DynamicResource OkSoftBrush}"/>
+            <Setter TargetName="TimeText" Property="Foreground" Value="{DynamicResource OkTextBrush}"/>
+            <Setter TargetName="SubtitleLabel" Property="FontWeight" Value="SemiBold"/>
+            <Setter TargetName="PlayingTag" Property="Visibility" Value="Visible"/>
+           </DataTrigger>
+           <DataTrigger Binding="{Binding HasTimingIssue}" Value="True">
+            <Setter TargetName="TimingHighlight" Property="Background" Value="#FFFFE1E1"/>
+            <Setter TargetName="SubtitleLabel" Property="Foreground" Value="#FF742727"/>
+            <Setter TargetName="TimeText" Property="Foreground" Value="#FF742727"/>
+            <Setter TargetName="IssueText" Property="Visibility" Value="Visible"/>
+           </DataTrigger>
+          </DataTemplate.Triggers>
+         </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+       </Border>
+       <Border Grid.Column="1" Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,1,0,0" Padding="16,14">
+        <DockPanel x:Name="ReviewEditorPanel" LastChildFill="True">
+         <TextBlock Text="{DynamicResource LocF87DC80BB09A5A26}" DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+         <Grid x:Name="SubtitleEditorGrid" DockPanel.Dock="Top">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <StackPanel HorizontalAlignment="Left"><TextBlock x:Name="StartTimestampLabel" Style="{StaticResource FieldLabel}"/><local:FixedTimestampEditor x:Name="StartTimestampBox" HorizontalAlignment="Left"/></StackPanel>
+          <StackPanel Grid.Column="1" HorizontalAlignment="Left"><TextBlock x:Name="EndTimestampLabel" Style="{StaticResource FieldLabel}"/><local:FixedTimestampEditor x:Name="EndTimestampBox" HorizontalAlignment="Left"/></StackPanel>
+         </Grid>
+         <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <StackPanel Orientation="Horizontal">
+           <Button x:Name="SeekButton" Content="{DynamicResource Loc03C50FD4658C3D91}"/>
+           <Button x:Name="CopySegmentButton" Content="{DynamicResource Loc63D90D977348AB1F}" ToolTip="{DynamicResource LocFB0C048039205276}"/>
+          </StackPanel>
+          <Button x:Name="SaveRevisionButton" Content="{DynamicResource Loc001160AB52A7C2D1}" Style="{StaticResource PrimaryButton}" MinHeight="32" Margin="0,10,0,0" local:Ui.Radius="8"/>
+         </StackPanel>
+         <TextBlock Text="{DynamicResource Loc14B69BD6EEB0839B}" DockPanel.Dock="Top" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
+         <TextBox x:Name="EditBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="65" VerticalScrollBarVisibility="Auto" MaxLength="100000" FontSize="14" VerticalContentAlignment="Top"/>
+        </DockPanel>
+       </Border>
+      </Grid>
+      <!-- The window-level transport is the visible player. These mirrors keep the existing handlers and checks working. -->
+      <StackPanel Visibility="Collapsed">
+       <TextBlock x:Name="PlaybackTimeText" Text="00:00:00.00 / 00:00:00.00"/>
+       <Slider x:Name="PlaybackPositionSlider" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="1" IsMoveToPointEnabled="True" AutomationProperties.Name="{DynamicResource Loc83EF2AD3A861021A}"/>
+       <Button x:Name="PlayListeningButton" Style="{StaticResource PrimaryTransportButton}" ToolTip="{DynamicResource LocC3396195E91CCDD8}" AutomationProperties.Name="{DynamicResource LocC3396195E91CCDD8}"><Path Data="{StaticResource PlayPlaybackGeometry}" Width="13" Height="13" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
+       <Button x:Name="PauseListeningButton" Style="{StaticResource TransportButton}" ToolTip="{DynamicResource Loc17CC2D94EDAE7CFD}" AutomationProperties.Name="{DynamicResource Loc17CC2D94EDAE7CFD}"><Path x:Name="PauseListeningIcon" Data="M 1 0 H 6 V 16 H 1 Z M 10 0 H 15 V 16 H 10 Z" Width="11" Height="11" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
+       <Button x:Name="StopListeningButton" Style="{StaticResource TransportButton}" ToolTip="{DynamicResource Loc0493B52724BE910D}" AutomationProperties.Name="{DynamicResource Loc0493B52724BE910D}"><Path Data="M 0 0 H 14 V 14 H 0 Z" Width="10" Height="10" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
+       <ComboBox x:Name="PlaybackSpeedBox" Width="85" SelectedIndex="2" ToolTip="{DynamicResource LocF7FBDB84467E7546}"><ComboBoxItem Content="0.5×" Tag="0.5"/><ComboBoxItem Content="0.75×" Tag="0.75"/><ComboBoxItem Content="1×" Tag="1"/><ComboBoxItem Content="1.25×" Tag="1.25"/><ComboBoxItem Content="1.5×" Tag="1.5"/><ComboBoxItem Content="2×" Tag="2"/></ComboBox>
+      </StackPanel>
+     </Grid>
+    </ScrollViewer>
+   </TabItem>
+
+   <TabItem Header="{DynamicResource Loc99EA4EB88E0C48A9}"><Grid/></TabItem>
   </TabControl>
-  <Grid x:Name="TranscriptStatusPanel" Grid.Row="2" Margin="0,8,0,0">
+
+  <!-- Import form: beside local recognition, or on its own when the import index is selected. -->
+  <Border x:Name="ImportPanel" Grid.Row="1" Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="16,16">
+   <Border.Style><Style TargetType="Border"><Setter Property="Grid.Column" Value="1"/><Setter Property="Width" Value="300"/><Style.Triggers>
+    <DataTrigger Binding="{Binding SelectedIndex, ElementName=WorkspaceTabs}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+    <DataTrigger Binding="{Binding SelectedIndex, ElementName=WorkspaceTabs}" Value="2"><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="2"/><Setter Property="Width" Value="NaN"/><Setter Property="BorderThickness" Value="0"/></DataTrigger>
+   </Style.Triggers></Style></Border.Style>
+   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+    <TextBlock Text="{DynamicResource LocCBDBC9BB0679C994}" Style="{StaticResource SectionTitle}" Margin="0,0,0,12"/>
+    <Button x:Name="ImportFileButton" Margin="0" MinHeight="58" local:Ui.Radius="10">
+     <StackPanel><TextBlock Text="{DynamicResource Loc40E20DB53EA929F5}" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="TXT · MD · SRT · VTT · JSON" FontSize="12" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/></StackPanel>
+    </Button>
+    <TextBlock x:Name="ImportFileText" Text="{DynamicResource LocC5768CA9726CD839}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,6,0,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+    <TextBlock Text="{DynamicResource Loc9C7340A5EA05AD7F}" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
+    <TextBox x:Name="ProviderBox" Text="{DynamicResource Loc529B82F82D41191B}" MaxLength="100"/>
+    <Expander Header="{DynamicResource Loc3E8AA65611E948D0}" Margin="0,12,0,0">
+     <StackPanel Margin="0,8,0,0">
+      <StackPanel Orientation="Horizontal"><Button x:Name="MappingFileButton" Content="{DynamicResource LocC85C754A31EC2628}"/><Button x:Name="ClearMappingButton" Content="{DynamicResource Loc22008BF6F95756A6}"/></StackPanel>
+      <TextBlock x:Name="MappingFileText" Text="{DynamicResource LocD57AC525CAC68D60}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
+      <TextBlock Text="{DynamicResource Loc281FB9E895AD8DB0}" Style="{StaticResource FieldLabel}" Margin="0,10,0,5"/><TextBox x:Name="PartBox" MaxLength="200"/>
+     </StackPanel>
+    </Expander>
+    <Button x:Name="ImportButton" Content="{DynamicResource Loc26FA44ADE0B35161}" Margin="0,14,0,0" MinHeight="32" local:Ui.Radius="8"/>
+   </StackPanel></ScrollViewer>
+  </Border>
+
+  <Grid x:Name="TranscriptStatusPanel" Grid.Row="2" Grid.ColumnSpan="2">
    <Grid.Style><Style TargetType="Grid"><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=WorkspaceTabs}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Grid.Style>
-   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <StackPanel><StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,0,0,5">
-    <DockPanel LastChildFill="True"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock x:Name="ProgressElapsedText" Opacity="0.7"/><ProgressBar x:Name="RecognitionActivityBar" Width="42" Height="4" IsIndeterminate="True" Margin="8,0,0,0" Visibility="Collapsed" IsHitTestVisible="False" Focusable="False"/></StackPanel><TextBlock x:Name="ProgressText" TextWrapping="Wrap"/></DockPanel>
-    <ProgressBar x:Name="RecognitionProgressBar" Minimum="0" Maximum="100" Height="7" IsIndeterminate="True" Margin="0,3,0,0"/>
-   </StackPanel><TextBox x:Name="StatusText" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="58" Text="{DynamicResource Loc298FB5928CE13BEB}"/></StackPanel>
-   <Button Grid.Column="1" x:Name="CancelButton" Content="{DynamicResource Loc911ABCEFE1EA8CED}" IsEnabled="False" VerticalAlignment="Bottom" Margin="8,0,0,0"/>
+   <Border Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="22,10,14,10">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <StackPanel><StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,0,0,6">
+      <DockPanel LastChildFill="True"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock x:Name="ProgressElapsedText" Foreground="{DynamicResource MutedBrush}"/><ProgressBar x:Name="RecognitionActivityBar" Width="42" Height="4" IsIndeterminate="True" Margin="8,0,0,0" Visibility="Collapsed" IsHitTestVisible="False" Focusable="False"/></StackPanel><TextBlock x:Name="ProgressText" FontWeight="SemiBold"/></DockPanel>
+      <ProgressBar x:Name="RecognitionProgressBar" Minimum="0" Maximum="100" Height="6" IsIndeterminate="True" Margin="0,6,0,0"/>
+     </StackPanel><TextBox x:Name="StatusText" Style="{StaticResource PlainText}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="40" FontSize="12" Text="{DynamicResource Loc298FB5928CE13BEB}"/></StackPanel>
+     <Button Grid.Column="1" x:Name="CancelButton" Content="{DynamicResource Loc911ABCEFE1EA8CED}" IsEnabled="False" VerticalAlignment="Center" Margin="12,0,0,0"/>
+    </Grid>
+   </Border>
   </Grid>
  </Grid></AdornerDecorator>
 </UserControl>

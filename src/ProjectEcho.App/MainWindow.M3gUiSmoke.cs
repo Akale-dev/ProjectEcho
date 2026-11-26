@@ -30,8 +30,8 @@ public partial class MainWindow
             ChangeLanguage(language, persist: false); ModeBox.SelectedIndex = 0; UpdateControls();
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
             Need(ApplicationVersionText.Text == "Ver. M3P Lite", "The current version is not M3G.");
-            Need(Equals(((ComboBoxItem)ModeBox.Items[0]).Content, UiText.T("从特定应用录音")) &&
-                Equals(((ComboBoxItem)ModeBox.Items[1]).Content, UiText.T("从所有应用录音")),
+            Need(Equals(((ContentControl)ModeBox.Items[0]).Content, UiText.T("从特定应用录音")) &&
+                Equals(((ContentControl)ModeBox.Items[1]).Content, UiText.T("从所有应用录音")),
                 "The recording mode names have not changed in every language.");
             Need(FindName("MicEnabled") is null && FindName("TrialButton") is null &&
                 FindName("TrialPlaybackPanel") is null && FindName("TrialPlaybackButton") is null,
@@ -40,16 +40,17 @@ public partial class MainWindow
                 MicCaptionText.Text == UiText.T("本机Mic录音") && !string.IsNullOrWhiteSpace(MicStateText.Text),
                 "The new microphone icon does not start visibly off with its caption.");
             Need(MicControlButton.Background is SolidColorBrush { Color.A: 0 } &&
-                MicIconBody.Source is not null && MicOffMark.Source is not null,
+                MicControlButton.Content is Grid { Children.Count: 2 },
                 "The microphone is not a transparent vector control.");
             Point selectorBottom = MicBox.TranslatePoint(new Point(0, MicBox.ActualHeight), SelectionPanel);
             Point icon = MicControlButton.TranslatePoint(new Point(), SelectionPanel);
             Point caption = MicCaptionText.TranslatePoint(new Point(), SelectionPanel);
             Point iconBottom = MicControlButton.TranslatePoint(new Point(0, MicControlButton.ActualHeight), SelectionPanel);
-            Need(icon.Y >= selectorBottom.Y && caption.Y >= iconBottom.Y && icon.X >= 0 &&
+            // The switch and its caption share the heading row above the device selector.
+            Need(iconBottom.Y <= selectorBottom.Y && caption.X + MicCaptionText.ActualWidth <= icon.X + 1 && icon.X >= 0 &&
                 icon.X + MicControlButton.ActualWidth <= SelectionPanel.ActualWidth + 1 &&
                 caption.X + MicCaptionText.ActualWidth <= SelectionPanel.ActualWidth + 1,
-                "The microphone icon/caption is not below the device dropdown or clips at minimum width.");
+                "The microphone switch/caption is not laid out with the device selector or clips at minimum width.");
             SaveLayoutImage(evidence, "m3g-recording-off-" + language + ".png", 1, images);
             ModeBox.SelectedIndex = 1;
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);

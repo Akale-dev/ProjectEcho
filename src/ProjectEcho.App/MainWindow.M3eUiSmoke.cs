@@ -58,8 +58,8 @@ public partial class MainWindow
                 "Changing language lost the title draft or hid the endpoint scope notice.");
             Need(ApplicationVersionText.Text == "Ver. M3P Lite" && ApplicationVersionText.IsVisible &&
                 ApplicationVersionText.FontSize < 21, "The M3E version label is absent or not secondary text.");
-            Need(LanguageButton.Parent is StackPanel footer && ReferenceEquals(footer.Children[^1], LanguageButton),
-                "The language button is not the last footer item.");
+            Need(Equals(LanguageButton.Content, "EN/中") && SettingsNavigationButton.IsVisible,
+                "The language control or the settings entry that leads to it is missing.");
             Need(!M3dVisualChildren<TextBlock>(this).Any(text => text.Text is
                 "本地保存 · 手动上传" or "本地保存。手动上传" or "Saved locally · Uploaded manually" or "本地保存 · 手動上傳"),
                 "The removed local-save footer remains.");
@@ -76,7 +76,7 @@ public partial class MainWindow
             Need(Math.Abs(hardware.Y - threads.Y) <= 1 && Math.Abs(threads.Y - gpu.Y) <= 1 &&
                 hardware.X < threads.X && threads.X < gpu.X && gpu.X + view.GpuDeviceBox.ActualWidth <= view.HardwareConfigurationRow.ActualWidth + 1,
                 "Hardware, CPU threads and GPU index are not aligned in one unclipped row.");
-            Need(view.RunWhisperButton.Parent is WrapPanel actions && ReferenceEquals(actions.Children[0], view.RunWhisperButton) &&
+            Need(view.RunWhisperButton.Parent is Panel actions && ReferenceEquals(actions.Children[0], view.RunWhisperButton) &&
                 ReferenceEquals(actions.Children[1], view.SaveConfigurationButton) &&
                 ReferenceEquals(view.RunWhisperButton.Style, FindResource("PrimaryButton")),
                 "Start recognition is not first or does not use the recording action's primary style.");

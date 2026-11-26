@@ -72,6 +72,7 @@ public partial class App : Application
         bool m3mUiSmoke = e.Args.Contains("--m3m-auto-stop-smoke");
         bool m3nUiSmoke = e.Args.Contains("--m3n-playback-smoke");
         bool m3pUiSmoke = e.Args.Contains("--m3p-timing-smoke");
+        bool m3qVisualShots = e.Args.Contains("--m3q-visual-shots");
         bool m3lStartupProbe = e.Args.Length >= 2 && e.Args[0] == "--m3l-startup-library-probe";
         bool m3kDataProbe = e.Args.Length >= 2 && (e.Args[0] == "--m3k-data-root-probe" || m3lStartupProbe);
         try
@@ -87,7 +88,7 @@ public partial class App : Application
                 || transcriptionSmoke || m3ReplaySmoke || realWhisperSmoke || whisperProgressSmoke
                 || m3cTranscriptSmoke || m3cLibrarySmoke || m3dVersionSmoke || m3dNavigationSmoke || m3dSettingsSmoke
                 || m3fUiSmoke || m3fRecordingSmoke || m3fReplaySmoke || m3gUiSmoke || m3gTimeSmoke || m3hUiSmoke || m3hAsrSmoke || m3hPreviewSmoke || m3hFixPauseSmoke || m3jUiSmoke || e.Args.Contains("--smoke-test")
-                || e.Args.Contains("--m3e-ui-smoke") || e.Args.Contains("--m3e-log-smoke") || m3jCompactSmoke || m3jEditingSmoke || m3kTimeSmoke || m3kDataSmoke || m3kDataProbe || m3lUiSmoke || m3mUiSmoke || m3nUiSmoke || m3pUiSmoke;
+                || e.Args.Contains("--m3e-ui-smoke") || e.Args.Contains("--m3e-log-smoke") || m3jCompactSmoke || m3jEditingSmoke || m3kTimeSmoke || m3kDataSmoke || m3kDataProbe || m3lUiSmoke || m3mUiSmoke || m3nUiSmoke || m3pUiSmoke || m3qVisualShots;
             isolatedSmokeSession = isolatedSmoke;
             if (!isolatedSmoke)
             {
@@ -112,6 +113,21 @@ public partial class App : Application
                 var result = testWindow.M3kDataRootProcessProbe(null);
                 File.WriteAllText(Path.Combine(folder, "data-root-process.json"), JsonSerializer.Serialize(result,
                     new JsonSerializerOptions { WriteIndented = true }));
+                ShutdownForStartup(0); return;
+            }
+            if (m3qVisualShots)
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                string folder = Path.Combine(Directory.GetCurrentDirectory(), ".local", "M3Q", "shots-" + DateTime.UtcNow.ToString("HHmmssfff"));
+                Directory.CreateDirectory(folder);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                var testWindow = new MainWindow(enumerateSourcesOnLoad: false);
+                MainWindow = testWindow; testWindow.Show();
+                object result;
+                try { result = await testWindow.M3qVisualShotsAsync(folder, deadline.Token); }
+                catch (Exception ex) { result = new { Status = "FAIL", Error = ex.ToString() }; }
+                File.WriteAllText(Path.Combine(folder, "report.json"), JsonSerializer.Serialize(new
+                { Os = Environment.OSVersion.Version.ToString(), Result = result }, new JsonSerializerOptions { WriteIndented = true }));
                 ShutdownForStartup(0); return;
             }
             if (m3kTimeSmoke || m3kDataSmoke || m3lUiSmoke || m3mUiSmoke || m3nUiSmoke || m3pUiSmoke)

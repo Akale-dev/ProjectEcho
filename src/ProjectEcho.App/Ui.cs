@@ -1,0 +1,111 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace ProjectEcho.App;
+
+/// <summary>Presentation-only helpers for the M3 visual layer. No recording, privacy or storage logic lives here.</summary>
+public static class Ui
+{
+    public static readonly DependencyProperty RadiusProperty = DependencyProperty.RegisterAttached(
+        "Radius", typeof(CornerRadius), typeof(Ui), new FrameworkPropertyMetadata(new CornerRadius(7)));
+    public static CornerRadius GetRadius(DependencyObject element) => (CornerRadius)element.GetValue(RadiusProperty);
+    public static void SetRadius(DependencyObject element, CornerRadius value) => element.SetValue(RadiusProperty, value);
+
+    /// <summary>Visual state name consumed by style triggers, for example the toolbar recording capsule.</summary>
+    public static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached(
+        "State", typeof(string), typeof(Ui), new FrameworkPropertyMetadata(""));
+    public static string GetState(DependencyObject element) => (string)element.GetValue(StateProperty);
+    public static void SetState(DependencyObject element, string value) => element.SetValue(StateProperty, value);
+}
+
+/// <summary>
+/// Segmented level meter with a peak-hold marker. Display only: the value is the already
+/// smoothed 0..1 dB-scaled level; original peaks, counters and clocks are never touched.
+/// </summary>
+public sealed class PeakMeter : RangeBase
+{
+    private const double SegmentGap = 2, HoldSeconds = .9, FallPerSecond = .35;
+    private double peak;
+    private long peakHeldUntilTicks, lastTicks;
+    private bool rendering;
+
+    static PeakMeter()
+    {
+        MaximumProperty.OverrideMetadata(typeof(PeakMeter), new FrameworkPropertyMetadata(1d));
+        FocusableProperty.OverrideMetadata(typeof(PeakMeter), new FrameworkPropertyMetadata(false));
+        IsTabStopProperty.OverrideMetadata(typeof(PeakMeter), new FrameworkPropertyMetadata(false));
+        HeightProperty.OverrideMetadata(typeof(PeakMeter), new FrameworkPropertyMetadata(12d));
+    }
+
+    public static readonly DependencyProperty TrackBrushProperty = Register(nameof(TrackBrush));
+    public static readonly DependencyProperty NormalBrushProperty = Register(nameof(NormalBrush));
+    public static readonly DependencyProperty HotBrushProperty = Register(nameof(HotBrush));
+    public static readonly DependencyProperty ClipBrushProperty = Register(nameof(ClipBrush));
+    public static readonly DependencyProperty PeakBrushProperty = Register(nameof(PeakBrush));
+    public Brush? TrackBrush { get => (Brush?)GetValue(TrackBrushProperty); set => SetValue(TrackBrushProperty, value); }
+    public Brush? NormalBrush { get => (Brush?)GetValue(NormalBrushProperty); set => SetValue(NormalBrushProperty, value); }
+    public Brush? HotBrush { get => (Brush?)GetValue(HotBrushProperty); set => SetValue(HotBrushProperty, value); }
+    public Brush? ClipBrush { get => (Brush?)GetValue(ClipBrushProperty); set => SetValue(ClipBrushProperty, value); }
+    public Brush? PeakBrush { get => (Brush?)GetValue(PeakBrushProperty); set => SetValue(PeakBrushProperty, value); }
+
+    /// <summary>Current held peak on the same 0..1 scale as <see cref="RangeBase.Value"/>.</summary>
+    public double HeldPeak => peak;
+
+    private static DependencyProperty Register(string name) => DependencyProperty.Register(name, typeof(Brush), typeof(PeakMeter),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    protected override void OnValueChanged(double oldValue, double newValue)
+    {
+        base.OnValueChanged(oldValue, newValue);
+        Advance();
+        InvalidateVisual();
+    }
+
+    private double Ratio => Maximum > Minimum ? Math.Clamp((Value - Minimum) / (Maximum - Minimum), 0, 1) : 0;
+
+    private void Advance()
+    {
+        long now = Stopwatch.GetTimestamp();
+        double elapsed = lastTicks == 0 ? 0 : Math.Min(.25, (now - lastTicks) / (double)Stopwatch.Frequency);
+        lastTicks = now;
+        double level = Ratio;
+        if (level >= peak) { peak = level; peakHeldUntilTicks = now + (long)(HoldSeconds * Stopwatch.Frequency); }
+        else if (now > peakHeldUntilTicks) peak = Math.Max(level, peak - elapsed * FallPerSecond);
+        // The owner only pushes values while its page is visible; let the held marker finish falling on its own.
+        bool falling = peak > level + .0005 && IsVisible;
+        if (falling == rendering) return;
+        rendering = falling;
+        if (falling) CompositionTarget.Rendering += FallingFrame; else CompositionTarget.Rendering -= FallingFrame;
+    }
+
+    private void FallingFrame(object? sender, EventArgs e) { Advance(); InvalidateVisual(); }
+
+    protected override void OnRender(DrawingContext drawing)
+    {
+        double width = ActualWidth, height = ActualHeight;
+        // Taller meters get wider, softly rounded segments; the segments are stretched a fraction so the
+        // last one ends exactly at the right edge, where the shared scale reads 0 dB.
+        double nominal = height >= 16 ? 5 : 4, corner = height >= 16 ? 1.5 : 0;
+        if (width < nominal || height <= 0) return;
+        int count = Math.Max(1, (int)Math.Floor((width + SegmentGap) / (nominal + SegmentGap)));
+        double pitch = (width + SegmentGap) / count, segmentWidth = pitch - SegmentGap;
+        int lit = (int)Math.Round(Ratio * count);
+        var guidelines = new GuidelineSet();
+        guidelines.GuidelinesY.Add(0); guidelines.GuidelinesY.Add(height);
+        drawing.PushGuidelineSet(guidelines);
+        for (int index = 0; index < count; index++)
+        {
+            double position = (index + 1d) / count;
+            Brush? brush = index >= lit ? TrackBrush : position > .95 ? ClipBrush : position > .8 ? HotBrush : NormalBrush;
+            if (brush is not null) drawing.DrawRoundedRectangle(brush, null, new Rect(index * pitch, 0, segmentWidth, height), corner, corner);
+        }
+        if (peak > .004 && PeakBrush is { } marker)
+        {
+            int segment = Math.Clamp((int)Math.Ceiling(peak * count) - 1, 0, count - 1);
+            drawing.DrawRoundedRectangle(marker, null, new Rect(segment * pitch + segmentWidth - 3, -1, 3, height + 2), corner, corner);
+        }
+        drawing.Pop();
+    }
+}

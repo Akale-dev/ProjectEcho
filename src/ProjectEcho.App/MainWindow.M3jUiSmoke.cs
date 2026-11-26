@@ -85,10 +85,11 @@ public partial class MainWindow
                 var rootGrid = (Grid)Content;
                 double versionRight = ApplicationVersionText.TranslatePoint(new Point(ApplicationVersionText.ActualWidth, 0), rootGrid).X;
                 double logoLeft = BrandLogo.TranslatePoint(new Point(), rootGrid).X;
-                Need(rootGrid.ColumnDefinitions[0].Width.Value == 246 && Math.Abs(rootGrid.ColumnDefinitions[0].ActualWidth - 246) < 0.1 &&
-                    BrandHeaderPanel.Margin.Left == -9 && logoLeft >= 0 && logoLeft <= 6 && versionRight <= 245 &&
-                    BrandNameText.FontSize == 19 && ApplicationVersionText.FontSize == 10 && ApplicationVersionText.Text == "Ver. M3P Lite",
-                    "Brand group did not move left intact, or changed sidebar width/font size to hide clipping.");
+                // The brand group now sits at the left of the 44 DIP toolbar, clear of the centred navigation.
+                double navigationLeft = RecordNavigationButton.TranslatePoint(new Point(), rootGrid).X;
+                Need(Math.Abs(PageHeader.ActualHeight - 44) < 0.1 && logoLeft >= 8 && versionRight <= navigationLeft - 8 &&
+                    BrandNameText.ActualWidth > 0 && ApplicationVersionText.Text == "Ver. M3P Lite",
+                    "The toolbar brand group is clipped or collides with the navigation.");
                 Need(ApplicationVersionText.ActualWidth > 0 && BrandHeaderPanel.IsVisible && RecordingProcessingCard.IsVisible &&
                     RecordingProcessingHeading.Text == UiText.T("录后处理"), "Version or localized recording card is absent.");
                 // Both are actual WPF renders; 200% is a render scale, not a claim of OS DPI change.
@@ -97,7 +98,7 @@ public partial class MainWindow
                 SelectMeeting(second, loadSavedMix: false); NavigateTo(1); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
                 Need(MeetingDurationText.Text == UiText.F($"时长：{FormatElapsed(2_000_000)}"), "Duration label did not localize or follow selection.");
                 SaveLayoutImage(evidence, $"m3j-metadata-{language}.png", 1, images);
-                layouts.Add(new { Language = language, SidebarWidth = rootGrid.ColumnDefinitions[0].ActualWidth,
+                layouts.Add(new { Language = language, ToolbarHeight = PageHeader.ActualHeight,
                     BrandLeft = logoLeft, VersionRight = versionRight, BrandNameText.FontSize, VersionFontSize = ApplicationVersionText.FontSize });
                 SelectMeeting(first, loadSavedMix: false); NavigateTo(0);
             }

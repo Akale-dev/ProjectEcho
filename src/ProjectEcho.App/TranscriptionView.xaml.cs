@@ -6,21 +6,9 @@ namespace ProjectEcho.App;
 
 public partial class TranscriptionView : UserControl
 {
-    public TranscriptionView()
-    {
-        InitializeComponent();
-        ReviewBodyScroller.SizeChanged += (_, _) => ResizeTranscriptList();
-        ReviewHeaderPanel.SizeChanged += (_, _) => ResizeTranscriptList();
-        ReviewEditorPanel.SizeChanged += (_, _) => ResizeTranscriptList();
-    }
-
-    private void ResizeTranscriptList()
-    {
-        // Constrain the nested list so virtualization remains effective. Small
-        // windows scroll the editing body while transport and status stay fixed.
-        double height = Math.Max(100, ReviewBodyScroller.ActualHeight - ReviewHeaderPanel.ActualHeight - ReviewEditorPanel.ActualHeight - 2);
-        if (Math.Abs(SegmentsBox.Height - height) > 0.5) SegmentsBox.Height = height;
-    }
+    // The subtitle list fills its grid cell beside the editor, so virtualization stays effective
+    // without the explicit height the former stacked layout had to compute.
+    public TranscriptionView() => InitializeComponent();
 
     internal event EventHandler? SegmentInvoked;
     internal event EventHandler? CopySegmentRequested;

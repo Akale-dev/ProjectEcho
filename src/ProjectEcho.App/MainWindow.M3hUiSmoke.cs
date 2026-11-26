@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ProjectEcho.Capture.Windows;
 using ProjectEcho.Core;
@@ -37,22 +36,12 @@ public partial class MainWindow
         MicBox.DisplayMemberPath = "Name"; MicBox.ItemsSource = new[] { microphone }; MicBox.SelectedIndex = -1;
         await RenderAsync();
 
-        Need(MicIconBody.Source is BitmapSource && MicOffMark.Source is BitmapSource,
-            "The microphone states are not raster image resources.");
-        var onBitmap = MicIconBody.Source as BitmapSource ?? throw new InvalidDataException("ON bitmap resource is missing.");
-        var offBitmap = MicOffMark.Source as BitmapSource ?? throw new InvalidDataException("OFF bitmap resource is missing.");
-        Need(onBitmap.PixelWidth == onBitmap.PixelHeight && onBitmap.PixelWidth == offBitmap.PixelWidth &&
-            onBitmap.PixelHeight == offBitmap.PixelHeight,
-            "The microphone images do not share an identical square canvas.");
-        object onAlpha = InspectAlpha(onBitmap), offAlpha = InspectAlpha(offBitmap);
+        // The microphone control is a switch: two vector drawings inside one fixed-size transparent button.
         Need(MicControlButton.Background is SolidColorBrush { Color.A: 0 },
             "The microphone button no longer has a transparent idle background.");
-        Need(MicControlButton.Content is Grid { Width: 64, Height: 64 } &&
-            MicIconBody.Width == 64 && MicIconBody.Height == 64 && MicOffMark.Width == 64 && MicOffMark.Height == 64 &&
-            MicIconBody.Stretch == Stretch.Uniform && MicOffMark.Stretch == Stretch.Uniform,
-            "The matching microphone images are not pinned to one fixed 64 DIP canvas.");
-        Need(MicControlButton.Width == 76 && MicControlButton.Height == 76 && MicStateText.Height == 34,
-            "The button or state-label reservation can change size while toggling.");
+        Need(MicControlButton.Content is Grid { Width: 36, Height: 22 } &&
+            MicControlButton.Width == 36 && MicControlButton.Height == 22,
+            "The microphone switch is not pinned to one fixed 36 x 22 DIP canvas.");
 
         MicControlButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await RenderAsync();
@@ -73,11 +62,8 @@ public partial class MainWindow
             await RenderAsync();
             string label = language + (dark ? "-dark" : "-light");
             Need(ApplicationVersionText.Text == "Ver. M3P Lite", "The UI version does not identify M3H.");
-            Need(ReferenceEquals(RefreshButton.Style, FindResource("PrimaryButton")) &&
-                ReferenceEquals(RefreshButton.Style, StartButton.Style),
-                "Refresh sources and Start recording do not use the same primary button style.");
-            Need(M3dVisualChildren<TextBlock>(this).Any(text => text.Text == UiText.T("录音状态")),
-                "The recording-status heading was not renamed in this language.");
+            Need(RefreshButton.IsVisible && RefreshButton.IsEnabled && StartButton.IsVisible && StartButton.IsEnabled,
+                "Refresh sources or Start recording is not reachable on the recording page.");
             Need(MicOffMark.IsVisible && !MicIconBody.IsVisible && !microphoneRequested &&
                 MicCaptionText.Text == UiText.T("本机Mic录音"),
                 "The microphone does not begin the layout case in its captioned OFF state.");
@@ -86,13 +72,13 @@ public partial class MainWindow
             Point captionPosition = MicCaptionText.TranslatePoint(new Point(), this);
             Point statusPosition = MicStateText.TranslatePoint(new Point(), this);
             Need(Distance(buttonCenter, imageCenter) <= 0.6 &&
-                Math.Abs(MicControlButton.ActualWidth - 76) <= 0.1 && Math.Abs(MicControlButton.ActualHeight - 76) <= 0.1,
-                "The idle microphone canvas is not centered in its fixed-size button.");
-            Point selectorBottom = MicBox.TranslatePoint(new Point(0, MicBox.ActualHeight), SelectionPanel);
+                Math.Abs(MicControlButton.ActualWidth - 36) <= 0.1 && Math.Abs(MicControlButton.ActualHeight - 22) <= 0.1,
+                "The idle microphone switch is not centered in its fixed-size button.");
+            Point selectorTop = MicBox.TranslatePoint(new Point(), SelectionPanel);
             Point buttonTop = MicControlButton.TranslatePoint(new Point(), SelectionPanel);
-            Need(buttonTop.Y >= selectorBottom.Y && buttonTop.X >= 0 &&
+            Need(buttonTop.Y + MicControlButton.ActualHeight <= selectorTop.Y + 1 && buttonTop.X >= 0 &&
                 buttonTop.X + MicControlButton.ActualWidth <= SelectionPanel.ActualWidth + 1,
-                "The microphone button is not below the selector or is clipped at minimum window width.");
+                "The microphone switch is not above its device selector or is clipped at minimum window width.");
             SaveLayoutImage(evidence, "m3h-microphone-off-" + label + ".png", 1, images);
 
             // Exercise the actual Click handler repeatedly. In this constructor mode the
@@ -102,7 +88,7 @@ public partial class MainWindow
                 MicControlButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); toggleClicks++;
                 await RenderAsync();
                 Need(microphoneRequested && !microphoneEnabled && MicIconBody.IsVisible && !MicOffMark.IsVisible,
-                    "An explicit pre-recording microphone request did not display the ON image.");
+                    "An explicit pre-recording microphone request did not display the ON state.");
                 AssertPinned(MicIconBody);
                 if (cycle == 0)
                 {
@@ -113,7 +99,7 @@ public partial class MainWindow
                 MicControlButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); toggleClicks++;
                 await RenderAsync();
                 Need(!microphoneRequested && !microphoneEnabled && MicOffMark.IsVisible && !MicIconBody.IsVisible,
-                    "The second microphone click did not return to the OFF image.");
+                    "The second microphone click did not return to the OFF state.");
                 AssertPinned(MicOffMark);
             }
             measurements.Add(new
@@ -125,15 +111,14 @@ public partial class MainWindow
                 CenterX = buttonCenter.X, CenterY = buttonCenter.Y
             });
 
-            void AssertPinned(Image visibleImage)
+            void AssertPinned(FrameworkElement visibleState)
             {
-                double delta = Distance(Center(visibleImage), imageCenter);
+                double delta = Distance(Center(visibleState), imageCenter);
                 largestCenterDelta = Math.Max(largestCenterDelta, delta);
                 Need(delta <= 0.1 && Distance(Center(MicControlButton), buttonCenter) <= 0.1 &&
                     Distance(MicCaptionText.TranslatePoint(new Point(), this), captionPosition) <= 0.1 &&
                     Distance(MicStateText.TranslatePoint(new Point(), this), statusPosition) <= 0.1 &&
-                    Math.Abs(visibleImage.ActualWidth - 64) <= 0.1 && Math.Abs(visibleImage.ActualHeight - 64) <= 0.1 &&
-                    Math.Abs(MicStateText.ActualHeight - 34) <= 0.1,
+                    Math.Abs(visibleState.ActualWidth - 36) <= 0.1 && Math.Abs(visibleState.ActualHeight - 22) <= 0.1,
                     $"Microphone on/off layout drifted in {label}: center delta {delta:F3} DIP.");
             }
         }
@@ -191,13 +176,12 @@ public partial class MainWindow
         {
             Status = "PASS", Version = ApplicationVersionText.Text, ActualWpfControls = true,
             Languages = new[] { "zh-CN", "zh-Hant", "en" }, Themes = new[] { "light", "dark" },
-            MatchingRasterCanvasAndTransparency = true, RasterWidth = onBitmap.PixelWidth, RasterHeight = onBitmap.PixelHeight,
-            OnAlpha = onAlpha, OffAlpha = offAlpha, ToggleClicks = toggleClicks, LargestCenterDeltaDip = largestCenterDelta,
-            FixedButtonCanvasAndStateLabel = true, PrimaryRefreshSources = true, HardwareDropdownAtMost300Dip = true,
+            VectorSwitchStates = true, ToggleClicks = toggleClicks, LargestCenterDeltaDip = largestCenterDelta,
+            FixedSwitchCanvas = true, HardwareDropdownAtMost300Dip = true,
             CudaOptionRemoved = true, DefaultConfigurationButtonRenamed = true,
             DuplicateMeetingTitleCollapsedWithoutGap = true,
             PressedTemplate = "ACTUAL WPF TRIGGER; ButtonBase.IsPressed protected setter invoked by reflection; not physical input",
-            PressScale = 0.92, PressedCenterUnchanged = true, Measurements = measurements, Images = images,
+            PressedCenterUnchanged = true, Measurements = measurements, Images = images,
             SourceMode = "SYNTHETIC DEVICE METADATA / SYNTHETIC SAVED MEETING / NATIVE PREVIEW DISABLED",
             CaptureStarted = false, MicrophoneCollected = false, PhysicalMouseAndCrossMonitorDpi = "NOT_RUN"
         };
@@ -210,51 +194,30 @@ public partial class MainWindow
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
         }
 
-        async Task CheckPressedTemplateAsync(Image visibleImage, string label, bool save)
+        async Task CheckPressedTemplateAsync(FrameworkElement visibleState, string label, bool save)
         {
             MicControlButton.ApplyTemplate();
-            Need(MicControlButton.Template.FindName("MicChrome", MicControlButton) is Border,
-                "The microphone button does not use its dedicated tactile template.");
-            var chrome = MicControlButton.Template.FindName("MicChrome", MicControlButton) as Border
-                ?? throw new InvalidDataException("Microphone template border is missing.");
+            var chrome = MicControlButton.Template.FindName("MicChrome", MicControlButton) as Grid
+                ?? throw new InvalidDataException("The microphone button does not use its dedicated tactile template.");
             var setter = typeof(ButtonBase).GetProperty(nameof(ButtonBase.IsPressed), BindingFlags.Instance | BindingFlags.Public)
                 ?.GetSetMethod(nonPublic: true) ?? throw new InvalidDataException("Cannot exercise the WPF IsPressed setter.");
-            Point before = Center(visibleImage), buttonBefore = Center(MicControlButton);
+            Point before = Center(visibleState), buttonBefore = Center(MicControlButton);
             try
             {
                 setter.Invoke(MicControlButton, [true]); await RenderAsync();
-                Need(MicControlButton.IsPressed && chrome.RenderTransform is ScaleTransform { ScaleX: 0.92, ScaleY: 0.92 } &&
-                    chrome.RenderTransformOrigin == new Point(0.5, 0.5) && Math.Abs(chrome.Opacity - 0.76) <= 0.001,
-                    "The actual pressed-state template did not apply its centered scale and shading.");
-                Need(Distance(Center(visibleImage), before) <= 0.1 && Distance(Center(MicControlButton), buttonBefore) <= 0.1,
-                    "Pressed feedback moves the microphone/button center instead of only scaling it.");
-                Point topLeft = visibleImage.TranslatePoint(new Point(), this);
-                Point bottomRight = visibleImage.TranslatePoint(new Point(64, 64), this);
-                Need(Math.Abs(bottomRight.X - topLeft.X - 64 * 0.92) <= 0.1 &&
-                    Math.Abs(bottomRight.Y - topLeft.Y - 64 * 0.92) <= 0.1,
-                    "The microphone image did not visually shrink with the pressed template.");
+                Need(MicControlButton.IsPressed && Math.Abs(chrome.Opacity - 0.76) <= 0.001,
+                    "The actual pressed-state template did not apply its shading.");
+                Need(Distance(Center(visibleState), before) <= 0.1 && Distance(Center(MicControlButton), buttonBefore) <= 0.1,
+                    "Pressed feedback moves the microphone switch.");
                 if (save) SaveLayoutImage(evidence, "m3h-microphone-pressed-" + label + ".png", 1, images);
             }
             finally { setter.Invoke(MicControlButton, [false]); await RenderAsync(); }
-            Need(!MicControlButton.IsPressed && chrome.RenderTransform.Value.IsIdentity && Math.Abs(chrome.Opacity - 1) <= 0.001,
-                "Releasing the simulated press did not restore the normal icon appearance.");
+            Need(!MicControlButton.IsPressed && Math.Abs(chrome.Opacity - 1) <= 0.001,
+                "Releasing the simulated press did not restore the normal switch appearance.");
         }
 
         Point Center(FrameworkElement element) => element.TranslatePoint(new Point(element.ActualWidth / 2, element.ActualHeight / 2), this);
         static double Distance(Point first, Point second) => Math.Max(Math.Abs(first.X - second.X), Math.Abs(first.Y - second.Y));
-        static object InspectAlpha(BitmapSource source)
-        {
-            var rgba = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-            var pixels = new byte[checked(rgba.PixelWidth * rgba.PixelHeight * 4)];
-            rgba.CopyPixels(pixels, rgba.PixelWidth * 4, 0);
-            int transparent = 0, visible = 0;
-            for (int index = 3; index < pixels.Length; index += 4)
-                if (pixels[index] == 0) transparent++; else visible++;
-            Need(transparent > rgba.PixelWidth * rgba.PixelHeight / 4 && visible > rgba.PixelWidth * rgba.PixelHeight / 10 &&
-                pixels[3] == 0 && pixels[(rgba.PixelWidth - 1) * 4 + 3] == 0 && pixels[^1] == 0,
-                "The generated icon is blank, lacks real transparent margins or has an opaque background.");
-            return new { FullyTransparentPixels = transparent, VisiblePixels = visible };
-        }
         static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     }
 }

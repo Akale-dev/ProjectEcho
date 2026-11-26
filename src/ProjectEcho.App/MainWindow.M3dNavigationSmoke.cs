@@ -32,7 +32,7 @@ public partial class MainWindow
         RefreshRecovery_Click(this, new RoutedEventArgs());
         SelectMeeting(first, loadSavedMix: false);
         FiledTitleBox.Text = "Unsaved title A"; FiledProjectBox.Text = "Unsaved project A";
-        NavigateTo(4);
+        NavigateTo(1); // The meeting list now lives on the library page, so its rows exist only there.
         await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
         var firstEntry = RecoveryBox.Items.Cast<RecordingDirectory>().Single(entry => entry.Path == first);
         var firstItem = (ListBoxItem)RecoveryBox.ItemContainerGenerator.ContainerFromItem(firstEntry);
@@ -40,7 +40,7 @@ public partial class MainWindow
         { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent, Source = firstItem });
         if (MainTabs.SelectedIndex != 1 || selectedMeetingDirectory != first || FiledTitleBox.Text != "Unsaved title A")
             throw new InvalidDataException("Clicking the already selected meeting did not return to library or lost edits.");
-        NavigateTo(4);
+        NavigateTo(1);
         RecoveryBox.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(this)!, Environment.TickCount, Key.Enter)
         { RoutedEvent = UIElement.PreviewKeyDownEvent, Source = RecoveryBox });
         if (MainTabs.SelectedIndex != 1 || FiledTitleBox.Text != "Unsaved title A")
@@ -72,7 +72,7 @@ public partial class MainWindow
             if (!firstEntry.IsRecognizing || secondEntry.IsRecognizing)
                 throw new InvalidDataException("Refreshing the library detached the active recognition marker.");
             RecoveryBox.SelectedItem = secondEntry;
-            NavigateTo(4);
+            NavigateTo(1);
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
             firstItem = (ListBoxItem)RecoveryBox.ItemContainerGenerator.ContainerFromItem(firstEntry);
             var recognition = M3dVisualChildren<Button>(firstItem).Single(button => button.Name == "RecognitionMeetingButton");
@@ -94,8 +94,7 @@ public partial class MainWindow
                 recognition = M3dVisualChildren<Button>(firstItem).Single(button => button.Name == "RecognitionMeetingButton");
                 string expected = language switch { "en" => "Transcribing…", "zh-Hant" => "識別中…", _ => "识别中…" };
                 if (!Equals(recognition.Content, expected) || LanguageButton.BorderThickness.Left != 1 ||
-                    LanguageButton.HorizontalAlignment != HorizontalAlignment.Left || LanguageButton.ActualWidth >= 120 ||
-                    !Equals(LanguageButton.Content, "EN/中"))
+                    LanguageButton.ActualWidth >= 120 || !Equals(LanguageButton.Content, "EN/中"))
                     throw new InvalidDataException("Recognition language or compact bordered language button differs.");
                 SaveLayoutImage(evidence, "m3d-recognition-" + language + ".png", 1, images);
             }

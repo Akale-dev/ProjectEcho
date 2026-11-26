@@ -32,7 +32,7 @@ public partial class MainWindow
         UpdateControls();
     }
     private RecordingAutoStopOptions AutoStopForCurrentSelection() => new(AutoStopCheckBox.IsChecked == true,
-        int.Parse((string)((ComboBoxItem)AutoStopMinutesBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
+        int.Parse((string)((ListBoxItem)AutoStopMinutesBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
 
     private void UpdateAutoStopControls(bool selectionEditable)
     {
@@ -42,7 +42,7 @@ public partial class MainWindow
         AutoStopMinutesBox.IsEnabled = AutoStopSilenceLabel.IsEnabled = AutoStopCheckBox.IsEnabled && AutoStopCheckBox.IsChecked == true;
         AutoStopCheckBox.Content = UiText.T("自动结束会议录音");
         AutoStopSilenceLabel.Text = UiText.T("无声音");
-        foreach (ComboBoxItem item in AutoStopMinutesBox.Items)
+        foreach (ListBoxItem item in AutoStopMinutesBox.Items)
             item.Content = UiText.F($"{item.Tag}分钟");
         string hint = UiText.T(ModeBox.SelectedIndex == 0
             ? "勾选后，所选根进程退出，或录音来源连续无声音达到所选时长时，自动停止并保存。"
