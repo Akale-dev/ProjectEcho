@@ -10,6 +10,8 @@ public sealed record MeetingLogEntry(string EventId, DateTimeOffset TimestampUtc
     string Message, string? EventCode, string? ShareableDetails)
 {
     public int SchemaVersion { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExplicitShareSummary { get; init; }
 }
 
 public sealed record MeetingLogWriteResult(bool Success, string? Error, MeetingLogEntry? Entry);
@@ -48,7 +50,8 @@ public static class MeetingLogStore
         {
             string path = LogPath(meetingDirectory);
             var entry = new MeetingLogEntry(eventId ?? Guid.NewGuid().ToString("N"),
-                (timestampUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(), category, level, message, eventCode, shareableDetails);
+                (timestampUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(), category, level, message, eventCode, shareableDetails)
+                { ExplicitShareSummary = shareableDetails is not null };
             Validate(entry);
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(entry, Json);
             if (bytes.Length > MaximumLineBytes) throw new InvalidDataException("会议 Log 单条记录过大。");
@@ -139,7 +142,8 @@ public static class MeetingLogStore
                 .Append(" [").Append(entry.Level).Append("] [").Append(entry.Category).Append(']');
             if (entry.EventCode is not null) text.Append(" code=").Append(redactor.Redact(entry.EventCode));
             text.Append('\n').Append(!redactor.DetailsAvailable ? "元数据损坏或不可读取，详情隐私降级省略。" :
-                entry.ShareableDetails is null ? "本机详情未选入分享 Log。" : redactor.Redact(entry.ShareableDetails)).Append("\n\n");
+                entry.ShareableDetails is null || (!entry.ExplicitShareSummary && entry.ShareableDetails == entry.Message)
+                    ? "本机详情未选入分享 Log。" : redactor.Redact(entry.ShareableDetails)).Append("\n\n");
         }
         byte[] bytes = Utf8.GetBytes(text.ToString());
         if (bytes.Length > MaximumFileBytes) throw new InvalidDataException("分享 Log 超过 64 MiB 上限。");

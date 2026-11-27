@@ -68,9 +68,21 @@ public partial class MainWindow
             !MeetingLogStore.Read(second).Entries.Any(entry => entry.Message.Contains("SYNTHETIC_PLAYBACK_A_ERROR")), "Player failed against wrong meeting.");
         Need(DiagnosticLevel("混音失敗") == "error", "Traditional Chinese failure was labelled info.");
         SelectMeeting(first, loadSavedMix: false);
+        const string privateSentence = "unlabelled customer sentence from arbitrary diagnostic";
+        LogMeeting(first, "diagnostic", privateSentence);
+        const string oldSentence = "historical unselected customer text";
+        File.AppendAllText(Path.Combine(first, MeetingLogStore.FileName), JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1, eventId = "historical-mirrored-details", timestampUtc = DateTimeOffset.UtcNow, category = "diagnostic",
+            level = "info", message = oldSentence, eventCode = (string?)null, shareableDetails = oldSentence
+        }) + "\n");
         string destination = Path.Combine(evidence, "shared-log.txt"); MeetingLogStore.ExportText(first, destination);
         string exported = File.ReadAllText(destination);
-        Need(exported.Contains("SYNTHETIC_EXPORT_ERROR") && exported.Contains("SYNTHETIC_ASR_ERROR") &&
+        Need(!exported.Contains(privateSentence) && !exported.Contains(oldSentence) &&
+            MeetingLogStore.Read(first).Entries.Any(item => item.Message == privateSentence),
+            "Unselected diagnostic prose was included in a shareable export.");
+        Need(!exported.Contains("SYNTHETIC_EXPORT_ERROR") && !exported.Contains("SYNTHETIC_ASR_ERROR") &&
+            exported.Contains("IOException (0x") && exported.Contains("InvalidDataException (0x") &&
             !exported.Contains(dataRoot) && !exported.Contains("PRIVATE_SYNTHETIC_TITLE"), "Export lost diagnostic or leaked metadata.");
         var reopened = new MainWindow(enumerateSourcesOnLoad: false) { dataRoot = dataRoot };
         try

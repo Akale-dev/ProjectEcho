@@ -83,13 +83,14 @@ public partial class MainWindow
         }
     }
 
-    private void SetMeetingExportStatus(string directory, string text, bool persist = false, string? exportDirectory = null, string? exportReceipt = null)
+    private void SetMeetingExportStatus(string directory, string text, bool persist = false, string? exportDirectory = null,
+        string? exportReceipt = null, string? shareableSummary = null)
     {
         text = PresentRecordingDiagnostic(text);
         string category = string.Equals(directory, activeExportMeetingDirectory, StringComparison.OrdinalIgnoreCase) ? activeProcessingLogCategory :
             exportDirectory is not null || text.Contains("导出", StringComparison.Ordinal) || text.Contains("導出", StringComparison.Ordinal) || text.Contains("匯出", StringComparison.Ordinal) || text.Contains("export", StringComparison.OrdinalIgnoreCase) ? "export" : "mix";
         var statusAt = DateTimeOffset.UtcNow;
-        LogMeeting(directory, category, text, DiagnosticLevel(text), persist ? "legacy-processing-" + statusAt.UtcTicks : null, statusAt);
+        LogMeeting(directory, category, text, DiagnosticLevel(text), persist ? "legacy-processing-" + statusAt.UtcTicks : null, statusAt, shareableSummary);
         EnsureMeetingExportStatus(directory);
         var previous = meetingExportStatuses.GetValueOrDefault(directory);
         var result = new MeetingExportStatus(text, exportDirectory ?? previous?.ExportDirectory, exportReceipt ?? previous?.ExportReceipt);

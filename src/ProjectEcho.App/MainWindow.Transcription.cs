@@ -354,7 +354,7 @@ public partial class MainWindow
         {
             if (string.Equals(selectedMeetingDirectory, logDirectory, StringComparison.OrdinalIgnoreCase))
                 transcriptionView!.StatusText.Text = UiText.T("文字任务未完成，可修正后重试：") + ex.Message;
-            LogMeeting(logDirectory, logCategory ?? "diagnostic", "文字任务失败：" + ex.Message, "error");
+            LogMeeting(logDirectory, logCategory ?? "diagnostic", "文字任务失败：" + ex.Message, "error", exportSummary: ShareableError(ex));
             if (reportReviewErrors || logCategory is "edit" or "export") ReportReviewError(ex.Message);
         }
         finally

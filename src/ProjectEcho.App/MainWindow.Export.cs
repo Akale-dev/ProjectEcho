@@ -251,7 +251,7 @@ public partial class MainWindow
             catch (Exception ex)
             {
                 string timing = EndMixProgress(progressOperation, UiText.T("失败"));
-                SetMeetingExportStatus(directory, UiText.T("混音失败；原轨保留，可重试：") + ex.Message + "\n" + timing, persist: true);
+                SetMeetingExportStatus(directory, UiText.T("混音失败；原轨保留，可重试：") + ex.Message + "\n" + timing, persist: true, shareableSummary: ShareableError(ex));
             }
             finally
             {
@@ -344,7 +344,7 @@ public partial class MainWindow
                 persist: true, exportDirectory: result.Directory, exportReceipt: result.LocalReceiptPath);
         }
         catch (OperationCanceledException) { SetMeetingExportStatus(directory, UiText.T("导出已取消；没有发布完整导出，原件保留。"), persist: true); }
-        catch (Exception ex) { SetMeetingExportStatus(directory, UiText.T("导出失败；原件保留，可重试：") + ex.Message, persist: true); }
+        catch (Exception ex) { SetMeetingExportStatus(directory, UiText.T("导出失败；原件保留，可重试：") + ex.Message, persist: true, shareableSummary: ShareableError(ex)); }
         finally
         {
             exportCancellation = null; exportBusy = false; activeExportMeetingDirectory = null;
@@ -440,10 +440,10 @@ public partial class MainWindow
             FiledNotesBox.Text = notes;
             filingDrafts.Remove(directory);
             SelectedMeetingText.Text = MeetingDisplayName(directory);
+            LogMeeting(directory, "edit", "会议标题/项目归档信息已保存；原始清单、音轨和时间索引未修改。");
             RefreshRecovery_Click(this, new RoutedEventArgs());
             await startupLibraryWork;
             if (selectedMeetingDirectory == directory) RecoveryStatus.Text = UiText.T("归档信息已保存；原始清单、音轨和时间索引未修改。");
-            LogMeeting(directory, "edit", "会议标题/项目归档信息已保存；原始清单、音轨和时间索引未修改。");
         }
         catch (Exception ex) { RecoveryStatus.Text = UiText.T("归档失败：") + ex.Message; LogMeeting(selectedMeetingDirectory, "edit", "归档失败：" + ex.Message, "error"); }
     }

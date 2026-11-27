@@ -49,12 +49,14 @@ public partial class MainWindow
             return;
         }
         var result = MeetingLogStore.TryAppend(directory, category, level, message,
-            timestampUtc: timestamp, eventId: eventId, shareableDetails: exportSummary ?? message);
+            timestampUtc: timestamp, eventId: eventId, shareableDetails: exportSummary);
         if (!result.Success) meetingLogErrors[directory] = result.Error ?? "Log 写入失败。";
         else meetingLogErrors.Remove(directory);
         if (!refreshingMeetingLog && string.Equals(directory, selectedMeetingDirectory, StringComparison.OrdinalIgnoreCase))
             RefreshMeetingLog(importHistory: false);
     }
+
+    private static string ShareableError(Exception error) => $"{error.GetType().Name} (0x{error.HResult:X8})";
 
     // Status belongs to the active capture, never whichever historical meeting is selected.
     // Do not create the directory before CaptureHost's exclusive storage initialization.
