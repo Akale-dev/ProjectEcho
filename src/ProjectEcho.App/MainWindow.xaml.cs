@@ -975,8 +975,7 @@ public partial class MainWindow : Window
         // file work has unwound, never while this Closing event is on the stack.
         e.Cancel = true;
         if (windowCloseWork is not null) return;
-        if (!ConfirmDiscardTranscriptDrafts()) return;
-        if (!ConfirmCloseWithReservation()) return;
+        if (!closeAfterSave && (!ConfirmDiscardTranscriptDrafts() || !ConfirmCloseWithReservation())) return;
         if (!SessionRules.CanStart(state))
         {
             if (state == SessionState.Stopping)

@@ -82,6 +82,15 @@ public partial class MainWindow
                 "Unsaved close did not protect all meeting/model drafts before shutdown.");
             confirmDiscardTranscriptDraftsForSmoke = count => count == 3;
             Need(ConfirmDiscardTranscriptDrafts(), "Explicit discard choice was ignored.");
+            var priorState = state;
+            state = ProjectEcho.Core.SessionState.Stopping;
+            closeAfterSave = true;
+            int repeatedQuestions = 0;
+            confirmDiscardTranscriptDraftsForSmoke = _ => { repeatedQuestions++; return false; };
+            Window_Closing(this, new CancelEventArgs());
+            Need(repeatedQuestions == 0, "An accepted close asked again about the same drafts during save.");
+            closeAfterSave = false;
+            state = priorState; UpdateControls();
             confirmDiscardTranscriptDraftsForSmoke = null;
 
             foreach (string language in new[] { "zh-CN", "zh-Hant", "en" })
