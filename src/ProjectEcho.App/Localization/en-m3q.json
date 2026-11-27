@@ -1,4 +1,5 @@
 {
+  "界面操作未完成，请重试。": "The action did not finish. Please try again.",
   "长时间录音": "Long recording",
   "录音索引已接近 2 GiB。可以继续录音，之后打开或混音可能需要较长时间。": "The recording index is approaching 2 GiB. You can keep recording. Opening or mixing this meeting may take longer.",
   "录音尚未完成保存": "Recording was not finalized",

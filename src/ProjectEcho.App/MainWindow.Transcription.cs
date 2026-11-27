@@ -716,7 +716,7 @@ public partial class MainWindow
             if (!executable && Path.GetFileNameWithoutExtension(full).Length > 200) return "模型显示名称不能超过 200 字符。";
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return ex.Message; }
     }
 

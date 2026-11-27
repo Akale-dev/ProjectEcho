@@ -18,6 +18,32 @@ public partial class MainWindow
         var view = transcriptionView!;
         string exe = Path.Combine(dataRoot, "synthetic-never-executed.exe"), model = Path.Combine(dataRoot, "synthetic-model.bin");
         File.WriteAllText(exe, "Synthetic path validation fixture, never execute."); File.WriteAllText(model, "Synthetic model path fixture, never infer.");
+        var linkedSettings = Path.Combine(evidence, "linked-settings");
+        var shell = new System.Diagnostics.ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+        shell.ArgumentList.Add("-NoProfile"); shell.ArgumentList.Add("-NonInteractive"); shell.ArgumentList.Add("-Command");
+        shell.Environment["ECHO_TEST_LINK"] = linkedSettings; shell.Environment["ECHO_TEST_TARGET"] = dataRoot;
+        shell.ArgumentList.Add("New-Item -ItemType Junction -Path $env:ECHO_TEST_LINK -Target $env:ECHO_TEST_TARGET -ErrorAction Stop | Out-Null");
+        using (var junction = System.Diagnostics.Process.Start(shell)!)
+        {
+            await junction.WaitForExitAsync(token);
+            Need(junction.ExitCode == 0 && File.GetAttributes(linkedSettings).HasFlag(FileAttributes.ReparsePoint), "Missing junction fixture.");
+        }
+        Need(WhisperFileIssue(Path.Combine(linkedSettings, Path.GetFileName(model)), false) is not null, "Linked Whisper model was accepted.");
+        bool alreadyHandled = false;
+        void LastResort(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            alreadyHandled = e.Handled; e.Handled = true;
+        }
+        Application.Current.DispatcherUnhandledException += LastResort;
+        try
+        {
+            // Legacy BeginInvoke dispatches this exception through WPF's application event.
+            _ = Dispatcher.BeginInvoke(new Action(() => throw new InvalidDataException("synthetic UI failure")));
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle, token);
+            Need(alreadyHandled && File.Exists(Path.Combine(dataRoot, "diagnostics", "ui-errors.log")),
+                "The application did not handle and record the dispatcher exception.");
+        }
+        finally { Application.Current.DispatcherUnhandledException -= LastResort; }
         Directory.CreateDirectory(Path.GetDirectoryName(WhisperConfigurationPath)!);
         File.WriteAllText(WhisperConfigurationPath, JsonSerializer.Serialize(new
         { ExecutablePath = exe, ModelPath = model, Threads = 7, Language = "en", ExpectedModelSha256 = "removed-check", ModelLicenseAcknowledged = true }));

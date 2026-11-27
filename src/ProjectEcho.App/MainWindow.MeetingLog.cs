@@ -13,6 +13,23 @@ public partial class MainWindow
     private readonly Dictionary<string, string> meetingLogErrors = new(StringComparer.OrdinalIgnoreCase);
     private bool refreshingMeetingLog;
 
+    internal void ReportDispatcherFailure(Exception error)
+    {
+        string diagnostic = $"{DateTimeOffset.UtcNow:O} {error.GetType().Name} 0x{error.HResult:X8}";
+        System.Diagnostics.Trace.TraceError(diagnostic);
+        try
+        {
+            EnsureDataRootAvailable();
+            string directory = Path.Combine(dataRoot, "diagnostics"), path = Path.Combine(directory, "ui-errors.log");
+            RejectReparseAncestors(path);
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(path, diagnostic + Environment.NewLine);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        { System.Diagnostics.Trace.TraceError("UI diagnostic write failed: {0}", ex.GetType().Name); }
+        StatusBox.Text = UiText.T("界面操作未完成，请重试。");
+    }
+
     private void LogMeeting(string? directory, string category, string message, string level = "info",
         string? eventId = null, DateTimeOffset? timestamp = null, string? exportSummary = null)
     {

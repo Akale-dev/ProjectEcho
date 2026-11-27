@@ -9,6 +9,21 @@ public partial class App : Application
     private SingleInstanceCoordinator? singleInstance;
     private bool activationPending;
     private bool isolatedSmokeSession;
+    private bool reportingDispatcherFailure;
+
+    public App()
+    {
+        DispatcherUnhandledException += (_, e) =>
+        {
+            if (reportingDispatcherFailure || e.Exception is OutOfMemoryException or AccessViolationException or StackOverflowException ||
+                Dispatcher.HasShutdownStarted || MainWindow is not ProjectEcho.App.MainWindow window) return;
+            reportingDispatcherFailure = true;
+            try { window.ReportDispatcherFailure(e.Exception); e.Handled = true; }
+            finally { reportingDispatcherFailure = false; }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            System.Diagnostics.Trace.TraceError("ProjectEcho terminating exception: {0}", e.ExceptionObject.GetType().Name);
+    }
 
     private void ActivateExistingWindow()
     {
