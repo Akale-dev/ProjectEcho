@@ -460,6 +460,68 @@ public partial class MainWindow
                 "A discarded recording was not deleted completely, another meeting was touched, or a saved state was left behind: " + StatusBox.Text);
             UpdateControls();
 
+            // Importing in the library must leave an armed recorder silent. Begin with an explicitly
+            // enabled fake microphone preview and hold its release acknowledgement across the arm click.
+            ClearMeetingForNewRecording(); NavigateTo(0);
+            var fakePreviews = new List<M3hFakeLevelPreview>();
+            levelPreviewFactory = (selection, changed) =>
+            {
+                var owner = new M3hFakeLevelPreview(selection, changed, () => { });
+                fakePreviews.Add(owner); return owner;
+            };
+            ModeBox.SelectedIndex = 1; EndpointBox.SelectedItem = devices[0];
+            MicBox.SelectedItem = microphone; SetMicrophoneRequested(true);
+            levelPreviewNativeEnabled = true; UpdateControls(); await levelPreviewTransition.WaitAsync(token);
+            var fakePreview = fakePreviews.Single();
+            Need(fakePreview.Selection.MicrophoneDeviceId == microphone.Id, "Missing synthetic preview positive control.");
+            fakePreview.BlockRelease(); StartModeBox.SelectedIndex = 1;
+            ScheduleIn15Button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            var arming = ArmScheduleAsync();
+            await fakePreview.ReleaseEntered.Task.WaitAsync(token);
+            Need(!arming.IsCompleted && reservation is null && host is null, "Published reservation before preview release.");
+            fakePreview.AllowRelease(); await arming.WaitAsync(token);
+            Need(fakePreview.Released && levelPreview is null && reservation is not null && DesiredLevelPreview() is null,
+                "Waiting reservation retained an audio owner.");
+            NavigateTo(1); await transcriptWork.WaitAsync(token);
+            string dropFolder = Path.Combine(evidence, "drop-inputs"); Directory.CreateDirectory(dropFolder);
+            string wave = Path.Combine(dropFolder, "one.WAV"), mp3 = Path.Combine(dropFolder, "two.mp3"), m4a = Path.Combine(dropFolder, "three.m4a");
+            string rejected = Path.Combine(dropFolder, "notes.txt");
+            await Task.Run(() =>
+            {
+                WritePlaybackFixture(wave, 96000, rf64: false);
+                new MediaFoundationMp3Encoder().Encode(wave, mp3, token);
+                new MediaFoundationM4aEncoder().Encode(wave, m4a, token);
+            }, token);
+            File.WriteAllText(rejected, "synthetic unsupported input");
+            var dropFiles = new[] { wave, rejected, mp3, m4a };
+            var dropHashes = dropFiles.Select(CloseFixtureHash).ToArray();
+            var fileDrop = new DataObject(DataFormats.FileDrop, dropFiles);
+            Need(MeetingEmptyState.IsVisible && MeetingEmptyState.AllowDrop && LibraryDropArea.AllowDrop &&
+                ShowLibraryDrop(fileDrop, DragDropEffects.Copy) && LibraryDropOutline.IsVisible, "Empty library is not a file drop target.");
+            await RenderAsync(); Save("37-library-drop-empty.png");
+            LibraryDropOutline.Visibility = Visibility.Collapsed;
+            string? rejectedMessage = null;
+            importNoticeOverride = message => rejectedMessage = message;
+            try
+            {
+                ImportDroppedAudio(fileDrop);
+                Need(!ImportAudioButton.IsEnabled && !DataRootButton.IsEnabled, "Concurrent import or root change during a batch.");
+                await backgroundWork.WaitAsync(token);
+                var imported = Directory.GetDirectories(RecordingsRoot, "import-*").Select(path => AudioImportService.Load(path, token)).ToArray();
+                Need(imported.Length == 3 && imported.Select(item => item.OriginalSha256).ToHashSet().SetEquals(new[] { dropHashes[0], dropHashes[2], dropHashes[3] }) &&
+                    dropFiles.Select(CloseFixtureHash).SequenceEqual(dropHashes) && rejectedMessage?.Contains("notes.txt") == true &&
+                    imported.Single(item => item.MeetingDirectory == selectedMeetingDirectory).OriginalSha256 == dropHashes[3],
+                    "Dropped files were skipped, reordered, changed, or an unsupported input was accepted.");
+                Need(!ShowLibraryDrop(new DataObject(DataFormats.Text, "text"), DragDropEffects.Copy), "Text treated as a file.");
+                Need(reservation is not null && fakePreviews.Count == 1 && levelPreview is null && !microphoneEnabled && host is null,
+                    "Importing into an armed library started audio or consumed the reservation.");
+                levelPreviewNativeEnabled = false; EndSchedule(edit: false);
+                state = SessionState.Recording; UpdateControls();
+                Need(!ShowLibraryDrop(fileDrop, DragDropEffects.Copy), "Recording accepted another import.");
+                state = SessionState.Idle; UpdateControls();
+                await RenderAsync(); Save("38-library-drop-imported.png");
+            }
+            finally { levelPreviewNativeEnabled = false; importNoticeOverride = null; }
             ChangeLanguage("en", persist: false); NavigateTo(4); await RenderAsync(); Save("26-settings-english-light.png");
             Need(InterfaceLanguageBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: "en" }, "The language pop-up does not follow the active language.");
             ChangeLanguage("zh-CN", persist: false);

@@ -119,5 +119,9 @@
   "保存位置不可用": "Save location unavailable",
   "预约已保留，系统未能阻止自动睡眠。": "Recording is scheduled. Windows could not prevent automatic sleep.",
   "系统未能释放防睡眠请求。": "Windows could not release the sleep request.",
-  "保存位置不可用，预约已跳过。": "The save location is unavailable. The recording was skipped."
+  "保存位置不可用，预约已跳过。": "The save location is unavailable. The recording was skipped.",
+  "请选择 WAV、MP3 或 M4A 文件。": "Choose a WAV, MP3, or M4A file.",
+  "部分录音未能导入": "Audio import issues",
+  "已取消余下文件的导入。": "Import of the remaining files was cancelled.",
+  "录音已开始，余下文件尚未导入。": "Recording has started. Remaining files were not imported."
 }

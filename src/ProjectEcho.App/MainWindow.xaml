@@ -416,7 +416,8 @@
 
       <!-- 1 · Meeting library -->
       <TabItem Header="{DynamicResource LocE71C69B8F1B8A544}">
-        <Grid>
+        <Grid x:Name="LibraryDropArea" AllowDrop="True" Background="Transparent"
+              PreviewDragOver="Library_DragOver" PreviewDragLeave="Library_DragLeave" PreviewDrop="Library_Drop">
           <Grid.ColumnDefinitions><ColumnDefinition Width="280"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Border Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
             <Grid x:Name="LibraryListPanel">
@@ -631,6 +632,8 @@
               </StackPanel>
             </Border>
           </Grid>
+          <Border x:Name="LibraryDropOutline" Grid.ColumnSpan="2" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2"
+                  CornerRadius="8" Margin="3" IsHitTestVisible="False" Visibility="Collapsed"/>
         </Grid>
       </TabItem>
 

@@ -9,6 +9,42 @@ namespace ProjectEcho.App;
 public partial class MainWindow
 {
     private bool selectedMeetingImported;
+    private CancellationTokenSource? batchImportCancellation;
+    private Action<string>? importNoticeOverride;
+
+    private bool ShowLibraryDrop(IDataObject data, DragDropEffects allowed)
+    {
+        bool canCopy = data.GetDataPresent(DataFormats.FileDrop, autoConvert: false) &&
+            allowed.HasFlag(DragDropEffects.Copy) && ImportAudioButton.IsEnabled;
+        LibraryDropOutline.Visibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
+        return canCopy;
+    }
+
+    private void Library_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop, autoConvert: false)) return;
+        e.Effects = ShowLibraryDrop(e.Data, e.AllowedEffects) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Library_DragLeave(object sender, DragEventArgs e) => LibraryDropOutline.Visibility = Visibility.Collapsed;
+
+    private void Library_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop, autoConvert: false)) return;
+        bool accepted = ShowLibraryDrop(e.Data, e.AllowedEffects);
+        LibraryDropOutline.Visibility = Visibility.Collapsed;
+        e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        if (accepted) ImportDroppedAudio(e.Data);
+    }
+
+    private void ImportDroppedAudio(IDataObject data)
+    {
+        if (ImportAudioButton.IsEnabled && data.GetData(DataFormats.FileDrop, autoConvert: false) is string[] { Length: > 0 } files)
+            backgroundWork = ImportAudioFromPickerAsync(files);
+    }
+
 
     private void ImportAudio_Click(object sender, RoutedEventArgs e)
     {
@@ -20,17 +56,47 @@ public partial class MainWindow
             Filter = UiText.T("音频录音|*.wav;*.mp3;*.m4a"), CheckFileExists = true
         };
         if (picker.ShowDialog(this) != true) return;
-        backgroundWork = ImportAudioFromPickerAsync(picker.FileName);
+        backgroundWork = ImportAudioFromPickerAsync([picker.FileName]);
     }
 
-    private async Task ImportAudioFromPickerAsync(string sourcePath)
+    private async Task ImportAudioFromPickerAsync(IReadOnlyList<string> files)
     {
-        try { await ImportAudioFileAsync(sourcePath); }
-        catch (OperationCanceledException) { RecoveryStatus.Text = UiText.T("录音导入已取消；没有发布完成的会议，源文件保留。"); }
-        catch (Exception ex)
+        if (!ImportAudioButton.IsEnabled || batchImportCancellation is not null) return;
+        using var cancellation = new CancellationTokenSource();
+        batchImportCancellation = cancellation;
+        var failures = new List<string>();
+        UpdateControls();
+        try
         {
-            RecoveryStatus.Text = UiText.T("录音导入未完成；源文件保留：") + ex.Message;
-            NavigateTo(4); // The failed import has no published meeting to own a Log.
+            foreach (string file in files)
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                if (WindowCloseRequested) break;
+                if (!SessionRules.CanStart(state))
+                {
+                    failures.Add(UiText.T("录音已开始，余下文件尚未导入。"));
+                    break;
+                }
+                try
+                {
+                    if (!AudioImportService.SupportsExtension(file))
+                        throw new InvalidDataException(UiText.T("请选择 WAV、MP3 或 M4A 文件。"));
+                    await ImportAudioFileAsync(file, cancellation.Token);
+                    // Selecting the published meeting may start its automatic subtitle load.
+                    await transcriptWork.WaitAsync(cancellation.Token);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                { failures.Add(Path.GetFileName(file) + " · " + ex.Message); }
+            }
+        }
+        catch (OperationCanceledException)
+        { RecoveryStatus.Text = UiText.T("已取消余下文件的导入。"); }
+        finally { batchImportCancellation = null; UpdateControls(); }
+        if (failures.Count > 0 && !WindowCloseRequested)
+        {
+            RecoveryStatus.Text = string.Join(Environment.NewLine, failures);
+            if (importNoticeOverride is not null) importNoticeOverride(RecoveryStatus.Text);
+            else AppDialog.Inform(this, UiText.T("部分录音未能导入"), RecoveryStatus.Text);
         }
     }
 

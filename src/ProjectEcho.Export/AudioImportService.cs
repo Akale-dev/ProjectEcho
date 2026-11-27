@@ -16,12 +16,14 @@ public static class AudioImportService
     private const int Rate = 48000;
     private const long MaximumFrames = 12L * 3600 * Rate;
 
+    public static bool SupportsExtension(string path) => Path.GetExtension(path).ToLowerInvariant() is ".wav" or ".mp3" or ".m4a";
+
     public static ImportedAudioMeeting Import(string sourcePath, string recordingsRoot, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string source = M2FileSafety.FullPath(sourcePath), root = M2FileSafety.FullPath(recordingsRoot);
         string extension = Path.GetExtension(source).ToLowerInvariant();
-        if (extension is not (".wav" or ".mp3" or ".m4a")) throw new InvalidDataException("录音导入支持 PCM/Float WAV、MP3、M4A。");
+        if (!SupportsExtension(source)) throw new InvalidDataException("录音导入支持 PCM/Float WAV、MP3、M4A。");
         using var original = M2FileSafety.LockedRead(source);
         if (original.Length is <= 0 or > 32L * 1024 * 1024 * 1024) throw new InvalidDataException("导入文件为空或超过 32 GiB。");
         M2FileSafety.RequireDiskSpace(root, original.Length);

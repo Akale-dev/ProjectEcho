@@ -34,8 +34,8 @@ public partial class MainWindow
     private void UpdateExportControls()
     {
         bool idle = SessionRules.CanStart(state) && !WindowCloseRequested && !deletingMeeting;
-        ImportAudioButton.IsEnabled = idle && DataRootAvailable && !exportBusy && !transcriptBusy && !recoveryBusy && pendingMixes.Count == 0;
-        DataRootButton.IsEnabled = idle && !ScheduleLocked && !exportBusy && !transcriptBusy && pendingMixes.Count == 0 && !recoveryBusy && !refreshing;
+        ImportAudioButton.IsEnabled = idle && batchImportCancellation is null && DataRootAvailable && !exportBusy && !transcriptBusy && !recoveryBusy && pendingMixes.Count == 0;
+        DataRootButton.IsEnabled = idle && batchImportCancellation is null && !ScheduleLocked && !exportBusy && !transcriptBusy && pendingMixes.Count == 0 && !recoveryBusy && !refreshing;
         RetryMixButton.IsEnabled = idle && !exportBusy && selectedMeetingDirectory is not null;
         ExportButton.IsEnabled = !WindowCloseRequested && !deletingMeeting && !exportBusy && currentMix is not null;
         CancelExportButton.IsEnabled = !WindowCloseRequested && (exportBusy || savedMixCancellation is not null);
@@ -285,6 +285,7 @@ public partial class MainWindow
     private void CancelExport_Click(object sender, RoutedEventArgs e)
     {
         ClearSavedMixPlaybackRequest();
+        batchImportCancellation?.Cancel();
         exportCancellation?.Cancel();
         savedMixCancellation?.Cancel();
         if (activeExportMeetingDirectory is { } directory)
@@ -351,6 +352,7 @@ public partial class MainWindow
         transcriptCancellation?.Cancel();
         savedMixCancellation?.Cancel();
         pendingMixes.Clear();
+        batchImportCancellation?.Cancel();
         exportCancellation?.Cancel();
         if (!backgroundWork.IsCompleted)
             ExportStatus.Text = UiText.T("正在取消后台任务并等待文件收尾；完成后关闭窗口。");
