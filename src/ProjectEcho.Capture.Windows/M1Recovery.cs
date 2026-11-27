@@ -10,7 +10,13 @@ using ProjectEcho.Core;
 namespace ProjectEcho.Capture.Windows;
 
 public sealed record M1RecoveryResult(CaptureResult Capture, bool HasCheckpoint, bool IsCleanEnd,
-    IReadOnlyList<string> Issues, long LastCheckpointSequence);
+    IReadOnlyList<string> Issues, long LastCheckpointSequence)
+{
+    internal bool IsSynthetic { get; init; }
+    internal IReadOnlyDictionary<string, (string Id, string PcmHash)> VerifiedChunks { get; init; }
+        = new Dictionary<string, (string, string)>();
+    internal int CheckpointChunkCount { get; init; }
+}
 
 /// <summary>Actual bytes read/hashed in one stage; 100% is not a successful recovery verdict.</summary>
 public sealed record M1RecoveryProgress(string Stage, long Completed, long? Total);
@@ -240,6 +246,7 @@ public static class M1Recovery
             issues.Add("旧checkpoint缺少observedSessionUs；仅恢复包/边界已确认时长，不能确认Pause/无callback经过时间。");
         duration = checkpointDuration;
         var tracks = new List<CapturedTrack>();
+        var verifiedChunks = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
         long pcmCompleted = 0, pcmTotal = checkpoint?.Values.Sum(water => water.Bytes) ?? 0;
         reporter.Report("pcm", 0, pcmTotal);
         foreach (var (id, water) in checkpoint ?? [])
@@ -259,6 +266,7 @@ public static class M1Recovery
                     throw new InvalidDataException("已确认PCM哈希不匹配，存在损坏。");
                 tracks.Add(new(chunk.Segment.SourceId, file, chunk.Segment.Format, water.Frames, chunk.Packets.Take(water.PacketCount).ToArray(),
                     chunk.Segment.Id, chunk.Segment.ProcessingMode, chunk.Segment.ExcludedPause100ns));
+                verifiedChunks.Add(file, (id, water.Hash));
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or OverflowException)
             { issues.Add($"{id} 未恢复：{ex.Message}"); }
@@ -338,7 +346,8 @@ public static class M1Recovery
         if (clean && !legacyClockComplete)
             captureWarnings.Add("原件及索引已完成验证；旧式完整捕获/设备时钟条件未通过，Complete仍为false。");
         return new(new(directory, index, started, epoch, Math.Max(0, duration), tracks, clean && legacyClockComplete,
-            captureWarnings.Concat(issues).ToArray(), timelinePolicy), checkpoint is not null, clean, issues, lastCheckpoint);
+            captureWarnings.Concat(issues).ToArray(), timelinePolicy), checkpoint is not null, clean, issues, lastCheckpoint)
+            { IsSynthetic = synthetic, VerifiedChunks = verifiedChunks, CheckpointChunkCount = checkpoint?.Count ?? 0 };
     }
 
     public static CaptureResult RecoverTo(string sourceDirectory, string destinationDirectory)
@@ -352,6 +361,7 @@ public static class M1Recovery
         if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()) throw new IOException("恢复目标必须为空。");
         Directory.CreateDirectory(target);
         var resultTracks = new List<CapturedTrack>();
+        var summaries = new List<M1ChunkSummary>();
         foreach (var track in recovered.Capture.Tracks)
         {
             var relative = Path.GetRelativePath(source, track.WavePath).Replace('\\', '/');
@@ -366,6 +376,16 @@ public static class M1Recovery
                 output.Writer.Flush(); output.Stream.Flush(true);
             }
             File.Move(destination + ".partial", destination, false);
+            long pcmBytes = checked(track.FrameCount * track.Format.BlockAlign);
+            var verified = recovered.VerifiedChunks[track.WavePath];
+            var copyInfo = InspectWave(destination, track.Format, null);
+            using var copy = File.OpenRead(destination);
+            copy.Position = copyInfo.DataOffset;
+            if (HashBytes(copy, pcmBytes) != verified.PcmHash || copyInfo.DataOffset != info.DataOffset)
+                throw new InvalidDataException("恢复副本与已确认的 PCM 不一致。");
+            copy.Position = 0;
+            summaries.Add(new(verified.Id, track.SegmentId!, track.SourceId, relative, track.Format, track.FrameCount,
+                pcmBytes, copyInfo.DataOffset, verified.PcmHash, Convert.ToHexStringLower(SHA256.HashData(copy)), track.ExcludedPause100ns));
             resultTracks.Add(track with { WavePath = destination });
         }
         // Preserve evidence exactly; journal remains the source journal, and recovered result explicitly lists only verified files.
@@ -388,7 +408,15 @@ public static class M1Recovery
         }
         var result = recovered.Capture with { SessionDirectory = target, IndexPath = targetIndex, Tracks = resultTracks,
             Complete = false, Warnings = recovered.Capture.Warnings.Concat(eventPrefix.Issues).Concat(["这是恢复副本；原件未修改，未确认尾部没有拼入。"] ).Distinct(StringComparer.Ordinal).ToArray() };
-        M1Storage.WriteAtomicJson(M1Paths.Resolve(target, "recovery-result.json"), new { schemaVersion = "m1-recovery-1", status = "recovered", result });
+        string selection = M1Paths.Resolve(source, "selection.json");
+        if (File.Exists(selection)) File.Copy(selection, M1Paths.Resolve(target, "selection.json"), overwrite: false);
+        M1Storage.WriteAtomicJson(M1Paths.Resolve(target, "recovery-result.json"), new { schemaVersion = "m1-recovery-2",
+            status = "recovered", result.Duration100ns, recovered.LastCheckpointSequence, verifiedChunks = summaries.Count, result.Warnings });
+        // A damaged checkpoint chunk can still leave salvageable PCM. Only a fully verified
+        // checkpoint prefix can be published as a renderable (always incomplete) meeting.
+        if (summaries.Count == recovered.CheckpointChunkCount)
+            M1Storage.WriteManifest(target, result.TimelinePolicy, recovered.IsSynthetic, SessionDefaults.Title(result.StartedAtUtc.ToLocalTime()),
+                result.StartedAtUtc, result.EpochQpc100ns, result.Duration100ns, false, recovered.LastCheckpointSequence, result.Warnings, summaries);
         return result;
     }
 

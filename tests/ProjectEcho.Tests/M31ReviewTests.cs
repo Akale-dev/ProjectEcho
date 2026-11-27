@@ -3,6 +3,10 @@ using System.Diagnostics;
 using ProjectEcho.App;
 using ProjectEcho.Capture.Windows;
 using ProjectEcho.CaptureHost;
+using System.Security.Cryptography;
+using System.Text.Json;
+using ProjectEcho.Export;
+using NAudio.Wave;
 
 internal static partial class M31ReviewTests
 {
@@ -16,6 +20,37 @@ internal static partial class M31ReviewTests
 
         Test(1, "idle Host receives heartbeats and dispatches events while UI is stalled", () => StalledDispatcher(output));
         Test(4, "active process tree survives a vanished audio child and rejects a changed root", ActiveTree);
+        Test(2, "checkpoint-only recovery copy can mix and leaves the source byte-identical", () => RecoverAndMix(output));
+    }
+
+    private static void RecoverAndMix(string output)
+    {
+        const ulong epoch = 100000000;
+        var source = Path.Combine(output, "crashed");
+        var target = Path.Combine(output, "recovered");
+        using (var store = new M1Storage(source, epoch, DateTimeOffset.UtcNow, "synthetic", true))
+        {
+            store.AddSegment("remote-1", "remote", new WaveFormat(48000, 16, 1));
+            var pcm = new byte[96000]; Array.Fill(pcm, (byte)8);
+            store.WritePacket("remote-1", pcm, new(0, 48000, 48000, 0, epoch, 0, true));
+            store.SetObservedSessionUs(1000000);
+            store.Checkpoint();
+            store.WritePacket("remote-1", new byte[960], new(48000, 480, 480, 48000, epoch + 10000000, 0, true));
+        }
+        File.WriteAllText(Path.Combine(source, "selection.json"), """{"initialMicrophoneEnabled":false,"reusableSelection":false}""");
+        string[] Hashes() => Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Order()
+            .Select(path => Path.GetRelativePath(source, path) + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))).ToArray();
+        var before = Hashes();
+        M1Recovery.RecoverTo(source, target);
+        var mix = M2ExportService.RenderMeeting(target, encoder: null);
+        var verified = M1Recovery.Read(target);
+        if (mix.SourceStorageComplete || mix.DurationUs != 1000000 || verified.Issues.Count != 0 || verified.IsCleanEnd ||
+            !File.ReadAllBytes(Path.Combine(target, "selection.json")).SequenceEqual(File.ReadAllBytes(Path.Combine(source, "selection.json"))) ||
+            !before.SequenceEqual(Hashes()) || !File.Exists(mix.WavePath))
+            throw new InvalidDataException("Recovery changed consent, originals, or checkpoint duration/completeness.");
+        using var record = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(target, "recovery-result.json")));
+        if (record.RootElement.TryGetProperty("result", out var result) && result.TryGetProperty("Tracks", out _))
+            throw new InvalidDataException("Recovery receipt duplicated packet metadata.");
     }
 
     private static void ActiveTree()

@@ -139,7 +139,8 @@ public partial class MainWindow
             cancellation.Token.ThrowIfCancellationRequested();
             if (WindowCloseRequested || !string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase)) return;
             if (result is null)
-                SetSavedMixStatus(directory, UiText.T("尚无完整混音；请点击“生成 / 重试完整混音”。原件保持不变。"));
+                SetSavedMixStatus(directory, UiText.T(File.Exists(Path.Combine(directory, "meeting.json"))
+                    ? "尚无完整混音；请点击“生成 / 重试完整混音”。原件保持不变。" : RecoveryMixNotice));
             else
             {
                 renderedMeetings[directory] = result; currentMix = result; mixedPath = SelectListeningPath(result);
@@ -264,8 +265,17 @@ public partial class MainWindow
     private void RetryMix_Click(object sender, RoutedEventArgs e)
     {
         if (RetryMixButton.IsEnabled && selectedMeetingDirectory is { } directory)
-        { savedMixCancellation?.Cancel(); QueueMix(directory); }
+        {
+            if (!File.Exists(Path.Combine(directory, "meeting.json")))
+            {
+                AppDialog.Inform(this, UiText.T("录音尚未完成保存"), UiText.T(RecoveryMixNotice));
+                return;
+            }
+            savedMixCancellation?.Cancel(); QueueMix(directory);
+        }
     }
+
+    private const string RecoveryMixNotice = "请先在会议详情中创建恢复副本，再打开副本生成混音。";
 
     private static string? SelectListeningPath(FullMixResult? mix)
     {
@@ -394,7 +404,8 @@ public partial class MainWindow
             return new(title.Length > 200 ? title[..200] : title, project.Length > 100 ? project[..100] : project,
                 notes.Length > MaximumNotesCharacters ? notes[..MaximumNotesCharacters] : notes);
         }
-        return new(Path.GetFileName(directory), "未分类");
+        var entry = ProjectEcho.Core.Library.MeetingLibraryIndex.ReadEntry(directory);
+        return new(entry.Title, entry.Project);
     }
 
     private static string MeetingDisplayName(string directory)

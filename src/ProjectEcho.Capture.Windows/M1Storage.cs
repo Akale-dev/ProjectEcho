@@ -221,13 +221,21 @@ public sealed class M1Storage : IDisposable
         foreach (var chunk in chunks) FinalizeChunk(chunk);
         var summaries = chunks.Select(c => new M1ChunkSummary(c.Id, c.Segment.Id, c.Segment.SourceId, c.RelativePath,
             c.Segment.Format, c.Frames, checked(c.Frames * c.Segment.Format.BlockAlign), c.DataOffset, c.PcmHash!, c.FileHash!, c.Segment.ExcludedPause100ns)).ToArray();
-        var manifest = Path.Combine(directory, "meeting.json");
+        var manifest = WriteManifest(directory, timelinePolicy, synthetic, title, started, epoch, duration100ns, complete, sequence - 1, warnings, summaries);
+        finished = true;
+        return new(manifest, complete, duration100ns, warnings.ToArray(), summaries);
+    }
+
+    internal static string WriteManifest(string directory, string timelinePolicy, bool synthetic, string title,
+        DateTimeOffset started, ulong epoch, long duration100ns, bool complete, long checkpoint,
+        IReadOnlyList<string> warnings, IReadOnlyList<M1ChunkSummary> summaries)
+    {
+        var manifest = M1Paths.Resolve(directory, "meeting.json");
         WriteAtomicJson(manifest, new { schemaVersion = "m1-recording-1", timelinePolicy, isSynthetic = synthetic, title,
             project = "未分类", startedAtUtc = started, epochQpc100ns = U(epoch), duration100ns,
             captureIndexPath = "journal/capture-index.jsonl", storageComplete = complete,
-            finalCheckpointSequence = sequence - 1, warnings, chunks = summaries });
-        finished = true;
-        return new(manifest, complete, duration100ns, warnings.ToArray(), summaries);
+            finalCheckpointSequence = checkpoint, warnings, chunks = summaries });
+        return manifest;
     }
 
     private Chunk NewChunk(Segment segment)

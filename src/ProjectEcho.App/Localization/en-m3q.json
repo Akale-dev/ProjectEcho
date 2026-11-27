@@ -1,4 +1,6 @@
 {
+  "录音尚未完成保存": "Recording was not finalized",
+  "请先在会议详情中创建恢复副本，再打开副本生成混音。": "Create a recovery copy in meeting details, then open the copy to generate a mix.",
   "录音中 · 来源故障": "Recording · Source fault",
   "远端来源故障": "Remote source failed",
   "麦克风来源故障": "Microphone source failed",

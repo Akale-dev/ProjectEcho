@@ -185,7 +185,7 @@ public sealed class MeetingLibraryIndex
         return ValidateMeetingDirectory(TranscriptFiles.Inside(recordingsRoot, key));
     }
 
-    private static MeetingLibraryEntry ReadEntry(string directory)
+    public static MeetingLibraryEntry ReadEntry(string directory)
     {
         string id = Path.GetFileName(directory), title = id, project = SessionDefaults.DefaultProject;
         DateTimeOffset? date = null; long? duration = null; bool imported = false; string status = "incomplete";
@@ -209,6 +209,12 @@ public sealed class MeetingLibraryIndex
                 }
                 status = imported || (node.TryGetProperty("storageComplete", out var complete) && complete.ValueKind == JsonValueKind.True)
                     ? "saved" : "incomplete";
+            }
+            else if (id.Length >= 15 && DateTimeOffset.TryParseExact(id.AsSpan(0, 15), "yyyyMMdd-HHmmss",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var start))
+            {
+                // Capture directories are named with the UTC start time before the Host connects.
+                date = start; title = SessionDefaults.Title(start.ToLocalTime());
             }
             string filing = TranscriptFiles.Inside(directory, "filing.json");
             if (File.Exists(filing))

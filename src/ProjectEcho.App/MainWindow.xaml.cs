@@ -550,6 +550,7 @@ public partial class MainWindow : Window
                 StorageText.Text = UiText.T("保存状态：未确认完整保存，原件保留");
                 SetStatus(UiText.F($"未确认完整保存：{value.Message}\n原件保留，未自动更换音源。{value.Result?.SessionDirectory}"));
                 ResetConsentAfterSession();
+                if (exitConfirmed && !isTrial) startupLibraryWork = RefreshStartupLibraryAsync();
                 break;
         }
         UpdateControls();
@@ -826,6 +827,11 @@ public partial class MainWindow : Window
         {
             var filing = ReadFiling(directory);
             string path = Path.Combine(directory, "meeting.json"); RejectReparseAncestors(path);
+            if (!File.Exists(path))
+            {
+                var entry = ProjectEcho.Core.Library.MeetingLibraryIndex.ReadEntry(directory);
+                return new(directory, entry.Title, entry.Date, project: entry.Project, status: entry.Status);
+            }
             if (new FileInfo(path).Length > 16_000_000) throw new InvalidDataException(UiText.T("会议信息超过读取上限。"));
             using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
             var root = json.RootElement;
@@ -913,7 +919,7 @@ public partial class MainWindow : Window
         recoveryBusy = true;
         UpdateControls();
         RecoveryStatus.Text = createCopy ? UiText.T("正在校验所选原件并创建恢复副本…") : UiText.T("正在只读校验所选录音的索引、检查点和原轨哈希…");
-        LogMeeting(selected, "diagnostic", RecoveryStatus.Text);
+        if (!createCopy) LogMeeting(selected, "diagnostic", RecoveryStatus.Text);
         try
         {
             string source = ValidateRecordingDirectory(selected);
@@ -929,6 +935,7 @@ public partial class MainWindow : Window
                 string destination = ValidateRecordingDirectory(Path.Combine(RecordingsRoot,
                     "recovered-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")), mustExist: false);
                 var result = await Task.Run(() => M1Recovery.RecoverTo(source, destination));
+                await (startupLibraryWork = RefreshStartupLibraryAsync());
                 RecoveryStatus.Text = UiText.F($"已创建恢复副本：{result.SessionDirectory}\n原件未修改；只包含通过检查点和哈希校验的 PCM。未确认尾部不在副本中，恢复不等于录音完整。\n") +
                     string.Join(Environment.NewLine, result.Warnings);
             }
@@ -941,7 +948,11 @@ public partial class MainWindow : Window
             }
         }
         catch (Exception ex) { RecoveryStatus.Text = UiText.T("所选录音检查/恢复失败；原件保留：") + ex.Message; }
-        finally { LogMeeting(selected, "diagnostic", RecoveryStatus.Text, DiagnosticLevel(RecoveryStatus.Text)); recoveryBusy = false; UpdateControls(); }
+        finally
+        {
+            if (!createCopy) LogMeeting(selected, "diagnostic", RecoveryStatus.Text, DiagnosticLevel(RecoveryStatus.Text));
+            recoveryBusy = false; UpdateControls();
+        }
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
