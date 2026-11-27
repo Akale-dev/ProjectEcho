@@ -18,7 +18,7 @@ internal sealed class CaptureHostClient : IAsyncDisposable
     private Process? process;
     private Task? reading;
     private Task? heartbeat;
-    private bool completed;
+    private volatile bool completed;
     private Task? disposal;
     public event Action<HostEvent>? EventReceived;
 
@@ -45,8 +45,8 @@ internal sealed class CaptureHostClient : IAsyncDisposable
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         await pipe.WaitForConnectionAsync(timeout.Token);
         writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
-        reading = ReadEventsAsync();
-        heartbeat = HeartbeatAsync();
+        reading = Task.Run(ReadEventsAsync);
+        heartbeat = Task.Run(HeartbeatAsync);
         await SendAsync(recording is null ? "start" : "record", options, recording, isCancelled: isCancelled);
     }
 
@@ -73,7 +73,7 @@ internal sealed class CaptureHostClient : IAsyncDisposable
             }
             if (writer is null) throw new IOException("CaptureHost 尚未连接，未发送控制命令。");
             await writer.WriteLineAsync(JsonSerializer.Serialize(new HostCommand(1, sessionId,
-                requestId ?? Guid.NewGuid().ToString("N"), command, options, recording, deviceId, automatic)));
+                requestId ?? Guid.NewGuid().ToString("N"), command, options, recording, deviceId, automatic))).ConfigureAwait(false);
         }
         finally { sendGate.Release(); }
     }

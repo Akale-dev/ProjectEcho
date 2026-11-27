@@ -101,7 +101,8 @@ if (args.Length > 0 && args[0] == "--m1-silence-probe")
 if (args.Length > 0 && args[0] is "--m1-disconnect-probe" or "--m1-crash-probe")
     return await M1FailureProbes.RunAsync(args);
 
-if (args.Length != 0 && !(args.Length == 2 && args[0] == "--output"))
+string? reviewItem = args.Length == 2 && args[0] == "--review-test" ? args[1] : null;
+if (args.Length != 0 && reviewItem is null && !(args.Length == 2 && args[0] == "--output"))
 {
     Console.Error.WriteLine("Unknown test arguments. Default tests never record/play audio; live testing requires --synthetic-audio-probe.");
     return 2;
@@ -118,6 +119,10 @@ if (!output.StartsWith(root.FullName.TrimEnd(Path.DirectorySeparatorChar) + Path
     throw new InvalidOperationException("合成测试输出必须留在本项目内。");
 Directory.CreateDirectory(output);
 var results = new List<TestResult>();
+
+M31ReviewTests.Register(Run, output, reviewItem);
+if (reviewItem is not null)
+    return results.Count > 0 && results.All(result => result.Passed) ? 0 : 1;
 
 Run("M0-SYNTH controlled producer waveform", ProbeToneSource.TestWaveform);
 Run("M0-SYNTH probe signal and isolation fixtures", () => ProbeSignalChecks.RunSyntheticTests(output));
