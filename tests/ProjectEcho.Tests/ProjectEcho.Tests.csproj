@@ -7,6 +7,7 @@
     <!-- Explicit WPF playback child only; keep this harness a console executable. -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <Compile Include="../../src/ProjectEcho.App/CaptureHostClient.cs" Link="CaptureHostClient.cs" />
+    <Compile Include="../../src/ProjectEcho.App/SingleInstanceCoordinator.cs" Link="SingleInstanceCoordinator.cs" />
     <ProjectReference Include="../../src/ProjectEcho.Core/ProjectEcho.Core.csproj" />
     <ProjectReference Include="../../src/ProjectEcho.Export/ProjectEcho.Export.csproj" />
     <ProjectReference Include="../../src/ProjectEcho.Capture.Windows/ProjectEcho.Capture.Windows.csproj" />

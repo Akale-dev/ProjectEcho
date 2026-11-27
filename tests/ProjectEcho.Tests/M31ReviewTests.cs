@@ -47,6 +47,7 @@ internal static partial class M31ReviewTests
         Test(24, "model hash reuse detects same-size rewrites with restored write time", () => M3WhisperTests.ModelHashReuse(output));
         Test(28, "unchanged search revisions are reused and backdated source changes are detected", () => SearchReuse(output));
         Test(30, "a slow MicOn disk probe cannot stall the already active remote track", () => M1RecordingTests.MicDiskThread(Path.Combine(output, "mic-disk-thread")));
+        Test(31, "aborted instance connections return to idle and accept a subsequent activation", AbortedActivations);
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 
@@ -111,6 +112,44 @@ internal static partial class M31ReviewTests
         try { ProjectEcho.Core.Transcription.TranscriptService.Search(meeting, "alpha"); }
         catch (InvalidDataException) { return; }
         throw new InvalidDataException("Search trusted an edited original.");
+    }
+
+    private static void AbortedActivations()
+    {
+        string scope = Guid.NewGuid().ToString("N");
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        string Digest(string s) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s)))[..24];
+        using var process = Process.GetCurrentProcess();
+        string name = $"ProjectEcho.Activate.v1.{Digest(identity.User!.Value)}.{process.SessionId}.Probe.{Digest(scope)}";
+        int activated = 0;
+        using var primary = SingleInstanceCoordinator.AcquireOrActivateAsync(() => Interlocked.Increment(ref activated), scope).GetAwaiter().GetResult();
+        if (primary is null) throw new InvalidDataException("Isolated primary not acquired.");
+        System.IO.Pipes.NamedPipeClientStream Connect()
+        {
+            var stream = new System.IO.Pipes.NamedPipeClientStream(".", name, System.IO.Pipes.PipeDirection.InOut,
+                System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+            try { stream.Connect(2000); return stream; }
+            catch { stream.Dispose(); throw; }
+        }
+        using (Connect()) { }
+        var cpu = process.TotalProcessorTime; Thread.Sleep(600);
+        double cpuMs = (process.TotalProcessorTime - cpu).TotalMilliseconds;
+        if (cpuMs > 350) throw new InvalidDataException($"Activation listener consumed {cpuMs:F0} ms CPU in 600 ms after disconnect.");
+        for (int i = 1; i < 24; i++)
+        {
+            try { using (Connect()) { } }
+            catch (TimeoutException ex) { throw new IOException($"Activation listener failed to reconnect after {i} immediate disconnects; CPU {cpuMs:F0} ms / 600 ms.", ex); }
+            Thread.Sleep(3);
+        }
+        using var connection = Connect();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var reader = new StreamReader(connection, leaveOpen: true);
+        using var writer = new StreamWriter(connection, new System.Text.UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        if (reader.ReadLineAsync(deadline.Token).AsTask().GetAwaiter().GetResult() != Environment.ProcessId.ToString())
+            throw new InvalidDataException("Missing activation greeting after disconnect.");
+        writer.WriteLine("activate");
+        if (reader.ReadLineAsync(deadline.Token).AsTask().GetAwaiter().GetResult() != "accepted" || activated != 1)
+            throw new InvalidDataException("Listener did not accept the next valid activation.");
     }
 
     private static void ActiveTree()

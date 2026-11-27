@@ -107,9 +107,11 @@ internal sealed class SingleInstanceCoordinator : IDisposable
     {
         while (!stopping.IsCancellationRequested)
         {
+            bool accepted = false;
             try
             {
                 await pipe.WaitForConnectionAsync(stopping.Token).ConfigureAwait(false);
+                accepted = true;
                 using var request = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
                 request.CancelAfter(TimeSpan.FromSeconds(2));
                 using var reader = new StreamReader(pipe, Encoding.UTF8, false, 128, leaveOpen: true);
@@ -124,7 +126,9 @@ internal sealed class SingleInstanceCoordinator : IDisposable
             catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
             finally
             {
-                try { if (pipe.IsConnected) pipe.Disconnect(); }
+                // A broken pipe already reports IsConnected=false. Windows still needs the
+                // server disconnect before this instance can wait for another client.
+                try { if (accepted) pipe.Disconnect(); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
             }
         }
