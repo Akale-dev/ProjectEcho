@@ -70,6 +70,15 @@ public partial class MainWindow
     private void ApplySelectedDataRoot(string path)
     {
         string chosen = ProbeDataRoot(path, create: true);
+        bool switching = !string.Equals(chosen, dataRoot, StringComparison.OrdinalIgnoreCase);
+        if (switching)
+        {
+            RememberTranscriptDraft();
+            int drafts = transcriptDrafts.Values.Count(draft => draft.HasChanges);
+            if (drafts > 0 && !(confirmDiscardTranscriptDraftsForSmoke?.Invoke(drafts) ??
+                AppDialog.Confirm(this, UiText.F($"还有 {drafts} 个字幕版本的修改未保存"), UiText.T("切换目录会丢弃这些草稿。"),
+                    UiText.T("放弃草稿并切换"), UiText.T("返回"), destructive: true))) return;
+        }
         // Persist before switching. A save failure leaves the current location and its settings intact.
         if (dataRootPreferencePath is not null)
             PortableDataRootPreferences.Save(dataRootPreferencePath, dataRootPreferenceApplicationDirectory!, chosen);
@@ -82,6 +91,11 @@ public partial class MainWindow
         selectedFilingBaseline = null;
         FlushMeetingWhisperPrompt();
         dataRoot = chosen;
+        if (switching)
+        {
+            visibleSegment = null; visibleRevision = null; transcriptMeeting = null;
+            transcriptDrafts.Clear(); reviewSelections.Clear(); segmentSelections.Clear();
+        }
         dataRootUnavailableMessage = null;
         ClearRecordingProcessing();
         libraryQuery = new();

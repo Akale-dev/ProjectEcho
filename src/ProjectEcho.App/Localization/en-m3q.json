@@ -1,4 +1,7 @@
 {
+  "同时放弃本场会议的 {0} 份未保存字幕草稿。": "This will also discard {0} unsaved subtitle drafts for this meeting.",
+  "切换目录会丢弃这些草稿。": "Switching libraries will discard these drafts.",
+  "放弃草稿并切换": "Discard drafts and switch",
   "混音": "Mixing",
   "后台任务仍在运行": "Background tasks are running",
   "关闭窗口会取消以下任务。": "Closing the window will cancel these tasks.",

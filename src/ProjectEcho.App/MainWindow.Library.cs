@@ -159,8 +159,13 @@ public partial class MainWindow
             if (!CanDeleteMeeting) return;
             // The existing sentence is "question\nconsequence"; the dialog shows them as statement and detail.
             string[] question = UiText.F($"删除会议“{entry.Name}”？\n会议、录音与转写将移到数据目录内的 DeletedMeetings，可从该目录恢复。").Split('\n', 2);
+            RememberTranscriptDraft();
+            int drafts = transcriptDrafts.Count(pair => pair.Value.HasChanges &&
+                string.Equals(pair.Key.Directory, entry.Path, StringComparison.OrdinalIgnoreCase));
+            string detail = question.Length > 1 ? question[1] : "";
+            if (drafts > 0) detail += "\n" + UiText.F($"同时放弃本场会议的 {drafts} 份未保存字幕草稿。");
             bool confirmed = deletionConfirmationOverride?.Invoke(entry.Name) ?? AppDialog.Confirm(this, question[0],
-                question.Length > 1 ? question[1] : null, UiText.T("删除"), UiText.T("取消"), destructive: true);
+                detail, UiText.T("删除"), UiText.T("取消"), destructive: true);
             if (!confirmed) return;
             recoveryWork = DeleteMeetingAsync(entry.Path);
             await recoveryWork;
@@ -190,6 +195,10 @@ public partial class MainWindow
             meetingExportStatuses.Remove(source);
             savedMixStatuses.Remove(source);
             if (string.Equals(selectedMeetingDirectory, source, StringComparison.OrdinalIgnoreCase)) ClearMeetingForNewRecording();
+            if (string.Equals(visibleSegment?.Directory, source, StringComparison.OrdinalIgnoreCase))
+            { visibleSegment = null; visibleRevision = null; ClearTranscriptEditor(); }
+            foreach (var key in transcriptDrafts.Keys.Where(key => string.Equals(key.Directory, source, StringComparison.OrdinalIgnoreCase)).ToArray())
+                transcriptDrafts.Remove(key);
             filingDrafts.Remove(source);
             outcome = UiText.T("会议已移入可恢复删除目录：") + deleted;
         }

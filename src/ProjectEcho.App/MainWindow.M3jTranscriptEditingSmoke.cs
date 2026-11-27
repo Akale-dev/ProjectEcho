@@ -163,6 +163,18 @@ public partial class MainWindow
             Need(view.EditBox.Text == "另一版本草稿", "Cross-meeting save erased the starting meeting's unrelated draft.");
             Need(hashes.All(pair => CloseFixtureHash(pair.Key) == pair.Value) && host is null && !microphoneEnabled,
                 "Editing changed originals or started capture.");
+            var otherCue = otherRevision.Segments[0];
+            DraftFor(other, otherRevision).Set(otherCue, "尚未提交的草稿", "00:00:00.100", "00:00:00.600");
+            await DeleteMeetingAsync(other);
+            Need(!transcriptDrafts.Keys.Any(k => k.Directory == other) && CurrentTranscriptDraft?.HasChanges == true,
+                "Deleting one meeting orphaned its draft or removed a different meeting's draft.");
+            string oldRoot = dataRoot, newRoot = Path.Combine(evidence, "next-draft-library");
+            confirmDiscardTranscriptDraftsForSmoke = _ => false;
+            ApplySelectedDataRoot(newRoot);
+            Need(dataRoot == oldRoot && CurrentTranscriptDraft?.HasChanges == true, "Declining a root switch discarded drafts.");
+            confirmDiscardTranscriptDraftsForSmoke = _ => true;
+            ApplySelectedDataRoot(newRoot);
+            Need(dataRoot == newRoot && !transcriptDrafts.Values.Any(d => d.HasChanges), "Confirmed root switch left unreachable drafts.");
             return new { Status = "PASS", SourceMode = "SYNTHETIC FILES / MUTED WPF / NO CAPTURE", BatchCues = 2,
                 OneRevisionPerExplicitSave = true, InvalidBatchAtomic = true, MillisecondTimeEditing = true,
                 NativeCorrectedSeekMs = 230, DraftsPreservedAcrossMeetingsVersionsAndRefresh = true,
