@@ -414,7 +414,8 @@ public sealed class RecordingSession : IAsyncDisposable
     {
         if (live.OffsetAssigned) throw new InvalidOperationException("录音段不能重复更改时间轴映射。");
         live.ExcludedPause100ns = excluded; live.OffsetAssigned = true;
-        Enqueue(new(store => store.SetSegmentTimelineOffset(live.SegmentId, excluded)));
+        string segment = live.SegmentId;
+        Enqueue(new(store => store.SetSegmentTimelineOffset(segment, excluded)));
     }
 
     private void StartPreparedSource(Live live)
@@ -574,12 +575,19 @@ public sealed class RecordingSession : IAsyncDisposable
             }
             var block = source.Source.Read(epoch, cutoff);
             if (block is null) return;
-            source.Discarded += block.DiscardedFrames;
-            if (!block.TimestampValid)
+            if (!block.TimestampValid || (block.Flags & 4) != 0 || block.QpcPosition100ns < epoch)
             {
-                Array.Clear(block.Pcm); source.Discarded += block.FrameCount;
-                throw new IOException("无效API时间戳；有歧义PCM未进入写盘队列。");
+                Array.Clear(block.Pcm);
+                source.AmbiguousFrames += block.RawFrameCount;
+                captureFault = true;
+                if (!source.ReportedTimestampGap)
+                {
+                    source.ReportedTimestampGap = true;
+                    warnings.Enqueue(source.Source.Id + " 的音频包时间无效，已排除该区间。");
+                }
+                continue;
             }
+            source.Discarded += block.DiscardedFrames;
             ObserveDevicePosition(source, block);
             if ((block.Flags & 1) != 0 && source.SeenPacket) { captureFault = true; warnings.Enqueue(source.Source.Id + " 报告音频不连续。"); }
             source.SeenPacket = true;
@@ -590,6 +598,11 @@ public sealed class RecordingSession : IAsyncDisposable
             {
                 Interlocked.Add(ref queuedBytes, -block.Pcm.Length); Array.Clear(block.Pcm);
                 throw new IOException("PCM积压超过32MiB；安全停止而非静默丢弃。");
+            }
+            if (source.AmbiguousFrames > 0)
+            {
+                block = block with { AmbiguousFramesBefore = source.AmbiguousFrames };
+                source.AmbiguousFrames = 0;
             }
             source.Pending.Enqueue(block);
             if (cutoff.HasValue) PublishPending(source, cutoff.Value, true);
@@ -673,7 +686,12 @@ public sealed class RecordingSession : IAsyncDisposable
             }
             if (keep > 0 && autoStopMonitor is not null) ObserveAutomaticEndActivity(source, block, keep);
             byte[] pcm = block.Pcm;
-            if (keep == 0) { source.Discarded += block.FrameCount; source.Pending.Dequeue(); Clear(pcm); continue; }
+            source.UnmappedGapFrames += block.AmbiguousFramesBefore;
+            if (keep == 0 || (source.UnmappedGapFrames > 0 && block.QpcPosition100ns < source.LastStoredEnd))
+            {
+                source.Discarded += block.FrameCount; source.Pending.Dequeue(); Clear(pcm); continue;
+            }
+            if (source.UnmappedGapFrames > 0) BeginSegmentAfterGap(source);
             if (keep != block.FrameCount)
             {
                 source.Discarded += block.FrameCount - keep;
@@ -684,14 +702,33 @@ public sealed class RecordingSession : IAsyncDisposable
                 block.QpcPosition100ns, block.Flags, true, block.DevicePositionValid, block.RetainedFrameOffset);
             source.Peak = Peak(pcm, source.Source.Format);
             source.ObservedSound |= source.Peak > .0001f;
-            try { Enqueue(new(store => store.WritePacket(source.SegmentId, pcm, packet), pcm)); }
+            string segment = source.SegmentId;
+            try { Enqueue(new(store => store.WritePacket(segment, pcm, packet), pcm)); }
             catch { if (!ReferenceEquals(pcm, block.Pcm)) Clear(pcm); throw; }
             source.Pending.Dequeue();
             if (!ReferenceEquals(pcm, block.Pcm)) Clear(block.Pcm);
             source.Frames += keep;
+            var rate = (uint)source.Source.Format.SampleRate;
+            source.LastStoredEnd = checked(block.QpcPosition100ns +
+                (ulong)(((UInt128)(block.RetainedFrameOffset + keep) * 10000000 + rate - 1) / rate));
             if (source.Source.Id == "remote") Interlocked.Add(ref remoteFrames, keep);
             else Interlocked.Add(ref micFrames, keep);
         }
+    }
+
+    private void BeginSegmentAfterGap(Live source)
+    {
+        string previous = source.SegmentId, next = source.Source.Id + "-" + (++nextSegment);
+        ulong boundary = source.LastStoredEnd != 0 ? source.LastStoredEnd : Math.Max(source.ActiveStartBoundary, epoch + source.ExcludedPause100ns);
+        long omitted = source.UnmappedGapFrames;
+        var format = source.Source.WaveFormat; var mode = source.Source.ProcessingMode;
+        string id = source.Source.Id; ulong excluded = source.ExcludedPause100ns;
+        Enqueue(new(store =>
+        {
+            store.WriteBoundary(previous, "timestamp-gap", "stop", boundary, null, omitted, "timestamp_ambiguous");
+            store.AddSegment(next, id, format, processingMode: mode, excludedPause100ns: excluded);
+        }));
+        source.SegmentId = next; source.Frames = 0; source.UnmappedGapFrames = 0;
     }
 
     private static ulong PacketEnd(Live source, RecordingBlock block, int frames) => checked(block.QpcPosition100ns +
@@ -771,8 +808,10 @@ public sealed class RecordingSession : IAsyncDisposable
             if (!source.Prepared) continue;
             try
             {
+                long ambiguous = source.AmbiguousFrames + source.UnmappedGapFrames;
                 Enqueue(new(store => store.WriteBoundary(source.SegmentId, requestId, operation, source.Cutoff, null,
-                    source.Discarded, source.Discarded == 0 ? null : source.DiscardedBeforeStart > 0 ? "outside_active_boundary" : "after_boundary")));
+                    source.Discarded + ambiguous, ambiguous > 0 ? "timestamp_ambiguous" : source.Discarded == 0 ? null :
+                    source.DiscardedBeforeStart > 0 ? "outside_active_boundary" : "after_boundary")));
             }
             catch (Exception ex) { captureFault = true; warnings.Enqueue("边界未能写入：" + ex.Message); }
         }
@@ -888,7 +927,10 @@ public sealed class RecordingSession : IAsyncDisposable
         public RecordingBlock? ActivityBlock;
         public int ActivityFrames;
         public IRecordingAudioSource Source { get; } = source;
-        public string SegmentId { get; } = segmentId;
+        public string SegmentId { get; set; } = segmentId;
+        public long AmbiguousFrames, UnmappedGapFrames;
+        public ulong LastStoredEnd;
+        public bool ReportedTimestampGap;
         public Queue<RecordingBlock> Pending { get; } = new();
         public bool Prepared, Started, StopFailed, DeviceLimited, DeviceClockAnomaly, SeenPacket, LastSilent, ObservedSound;
         public bool AllDevicePositionsZero = true;

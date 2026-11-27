@@ -36,6 +36,7 @@ internal static partial class M31ReviewTests
         });
         Test(9, "writer stall retains both synthetic streams within the byte budget", () => M1RecordingTests.WriterStall(Path.Combine(output, "writer-stall")));
         Test(10, "failed Stop retains the actual later boundary in an incomplete manifest", () => M1RecordingTests.LateStopFailure(Path.Combine(output, "late-stop")));
+        Test(13, "invalid API clock discards only ambiguous PCM and resumes on the original source", () => M1RecordingTests.TimestampGap(output));
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 

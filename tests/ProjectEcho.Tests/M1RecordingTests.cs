@@ -87,6 +87,40 @@ internal static class M1RecordingTests
         finally { Await(session.DisposeAsync().AsTask()); }
     }
 
+    internal static void TimestampGap(string output)
+    {
+        foreach (string fault in new[] { "flag", "backwards", "before-start" })
+        {
+            string directory = Path.Combine(output, "invalid-clock-" + fault);
+            var clock = new TestClock(); var factory = new FakeFactory();
+            var session = new RecordingSession(factory, clock.Read, _ => 1L << 40);
+            try
+            {
+                var options = Options(directory);
+                Await(session.StartAsync(options with { Selection = options.Selection with { MicrophoneEnabled = true } }));
+                string trackId = fault == "flag" ? "mic" : "remote";
+                var track = factory.Source(trackId, 0); var quality = new CaptureClockHealth();
+                clock.Set(Epoch + 400000);
+                foreach (var (index, time) in new[] { (0, Epoch), (1, fault == "flag" ? Epoch + 100000 : fault == "backwards" ? Epoch : Epoch - 1), (2, Epoch + 200000) })
+                {
+                    bool badFlag = index == 1 && fault == "flag";
+                    var q = quality.Observe(index * 480, (long)time, 480, badFlag, Epoch);
+                    track.Push(Block(time, (ulong)(index * 480), 480, 1000 * (index + 1)) with
+                        { TimestampValid = q.QpcValid, DevicePositionValid = q.DevicePositionValid, Flags = badFlag ? 4 : 0 });
+                }
+                Wait(() => track.Emitted == 3 || track.StopCalls != 0, "Invalid clock fixture did not run.");
+                var result = Await(session.StopAsync());
+                var disk = M1Recovery.Read(directory);
+                var tracks = disk.Capture.Tracks.Where(t => t.SourceId == trackId).ToArray();
+                Require(!result.StorageComplete && disk.Issues.Count == 0 && tracks.Length == 2 &&
+                    tracks.Sum(t => t.FrameCount) == 960 && tracks[1].Packets[0].QpcPosition100ns == Epoch + 200000 &&
+                    ReadSource(directory, trackId).SequenceEqual(Samples(480, 1000).Concat(Samples(480, 3000))) &&
+                    factory.MicOpenCount == 1 && factory.RemoteOpenCount == 1, "Bad clock ended the source or leaked ambiguous frames: " + fault);
+            }
+            finally { Await(session.DisposeAsync().AsTask()); }
+        }
+    }
+
     private static void Lifecycle(string directory)
     {
         var clock = new TestClock();

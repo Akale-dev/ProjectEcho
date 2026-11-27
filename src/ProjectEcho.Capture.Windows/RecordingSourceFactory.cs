@@ -141,9 +141,8 @@ internal sealed class RecordingSourceFactory : IRecordingSourceFactory
                     if (frames > 0)
                     {
                         quality = clock.Observe(device, qpc, frames, (flags & AudioClientBufferFlags.TimestampError) != 0, epochQpc100ns);
-                        keep = cutoffQpc100ns is ulong cutoff
-                            ? quality.QpcValid ? AudioClock.CompleteFramesBefore((ulong)qpc, cutoff, Format.SampleRate, frames) : 0
-                            : frames;
+                        keep = !quality.QpcValid ? 0 : cutoffQpc100ns is ulong cutoff
+                            ? AudioClock.CompleteFramesBefore((ulong)qpc, cutoff, Format.SampleRate, frames) : frames;
                         // No managed arrays, records or error objects while the native
                         // packet is held. Only the original authorized prefix is copied.
                         copied = scratch.CopyPrefix(pointer, (long)keep * Format.BlockAlign,
