@@ -467,7 +467,7 @@ public partial class MainWindow
             // Notes are saved with the title into filing.json and read back; title and project are unchanged.
             NavigateTo(1); FiledNotesBox.Text = notes + "\n补充：周四复核。  ";
             Need(FileMeetingButton.IsEnabled, "Meeting information cannot be saved for the selected idle meeting.");
-            FileMeeting_Click(FileMeetingButton, new RoutedEventArgs());
+            FileMeeting_Click(FileMeetingButton, new RoutedEventArgs()); await startupLibraryWork;
             var filed = ReadFiling(directory);
             Need(filed.Title == longTitle && filed.Project == "项目 A" && filed.Notes == notes + "\n补充：周四复核。" && FiledNotesBox.Text == filed.Notes,
                 "Saving meeting information lost the notes or changed the title: " + RecoveryStatus.Text);

@@ -21,7 +21,7 @@ public partial class MainWindow
         await Task.Run(() => WriteLegacyHistoryFixture(legacy, Path.Combine(dataRoot, "Exports"), token), token);
         var originals = Directory.EnumerateFiles(RecordingsRoot, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, CloseFixtureHash, StringComparer.OrdinalIgnoreCase);
-        RefreshRecovery_Click(this, new RoutedEventArgs());
+        RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         var images = new List<string>();
 
         // A mix finishes after the user has selected B. B must remain empty.
@@ -91,7 +91,7 @@ public partial class MainWindow
         try
         {
             reopened.Show(); reopened.DataRootText.Text = fixture;
-            reopened.RefreshRecovery_Click(this, new RoutedEventArgs());
+            reopened.RefreshRecovery_Click(this, new RoutedEventArgs()); await reopened.startupLibraryWork;
             reopened.SelectMeeting(first); await reopened.savedMixWork.WaitAsync(token);
             Require(reopened.ExportStatus.Text.Contains(exportText, StringComparison.Ordinal) && reopened.lastExportDirectory == exported &&
                 reopened.currentMix is not null && reopened.OpenExportButton.IsEnabled, "Disk reload did not retain A export and independently load audio.");

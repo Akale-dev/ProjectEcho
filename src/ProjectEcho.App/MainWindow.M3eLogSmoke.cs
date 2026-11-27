@@ -41,7 +41,7 @@ public partial class MainWindow
         SelectMeeting(first, loadSavedMix: false);
         Need(MeetingLogText.Text.Contains("完整 WAV 已校验") && MeetingLogText.Text.Contains("SYNTHETIC_CAPTURE_BOUNDARY_A"), "A lost capture or mix history.");
         FiledTitleBox.Text = "PRIVATE_SYNTHETIC_TITLE"; FiledProjectBox.Text = "PRIVATE_SYNTHETIC_PROJECT";
-        FileMeeting_Click(this, new RoutedEventArgs());
+        FileMeeting_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         Need(MeetingLogText.Text.Contains("会议标题/项目归档信息已保存") && !MeetingLogText.Text.Contains("PRIVATE_SYNTHETIC_TITLE"), "Filing event missing or title included.");
         await InspectOrRecoverAsync(false);
         Need(MeetingLogText.Text.Contains("磁盘索引与保存结果校验通过"), "Recovery diagnostic missing.");

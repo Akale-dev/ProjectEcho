@@ -29,7 +29,7 @@ public partial class MainWindow
         }
         var originals = new[] { first, second }.ToDictionary(path => path, path => File.ReadAllBytes(Path.Combine(path, "meeting.json")));
         var images = new List<string>();
-        RefreshRecovery_Click(this, new RoutedEventArgs());
+        RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         SelectMeeting(first, loadSavedMix: false);
         FiledTitleBox.Text = "Unsaved title A"; FiledProjectBox.Text = "Unsaved project A";
         NavigateTo(1); // The meeting list now lives on the library page, so its rows exist only there.
@@ -66,7 +66,7 @@ public partial class MainWindow
             SetRecognitionMeeting(first); UpdateControls();
             if (!RecoveryBox.IsEnabled || !firstEntry.IsRecognizing || secondEntry.IsRecognizing)
                 throw new InvalidDataException("Recognition did not identify precisely its captured meeting or disabled navigation.");
-            RefreshRecovery_Click(this, new RoutedEventArgs());
+            RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
             firstEntry = RecoveryBox.Items.Cast<RecordingDirectory>().Single(entry => entry.Path == first);
             secondEntry = RecoveryBox.Items.Cast<RecordingDirectory>().Single(entry => entry.Path == second);
             if (!firstEntry.IsRecognizing || secondEntry.IsRecognizing)

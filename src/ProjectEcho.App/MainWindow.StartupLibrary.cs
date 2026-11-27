@@ -17,7 +17,7 @@ public partial class MainWindow
         startupLibraryCancellation?.Cancel();
     }
 
-    private async Task RefreshStartupLibraryAsync()
+    private async Task RefreshStartupLibraryAsync(bool rebuild = true)
     {
         if (!DataRootAvailable || WindowCloseRequested) return;
         CancelStartupLibraryRefresh();
@@ -32,7 +32,7 @@ public partial class MainWindow
             var entries = await Task.Run(() =>
             {
                 var index = new MeetingLibraryIndex(directory);
-                index.Refresh(cancellation.Token);
+                if (rebuild) index.Refresh(cancellation.Token);
                 return index.Query(query, cancellation.Token);
             }, cancellation.Token);
             if (WindowCloseRequested || generation != libraryRefreshGeneration || dataRoot != directory || query != libraryQuery) return;

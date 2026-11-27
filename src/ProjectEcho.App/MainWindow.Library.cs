@@ -128,24 +128,30 @@ public partial class MainWindow
         catch (Exception ex) { SetStatus(UiText.T("未能打开数据目录：") + ex.Message); }
     }
 
-    private void LibraryFilter_Click(object sender, RoutedEventArgs e)
+    private bool loadingLibraryFilter;
+    private async void LibraryFilter_Click(object sender, RoutedEventArgs e)
     {
-        if (!SessionRules.CanStart(state) || recoveryBusy || WindowCloseRequested) return;
+        if (!SessionRules.CanStart(state) || recoveryBusy || WindowCloseRequested || loadingLibraryFilter) return;
+        loadingLibraryFilter = true;
         try
         {
             EnsureDataRootAvailable();
-            var index = new MeetingLibraryIndex(dataRoot);
-            index.Refresh();
-            var dialog = new LibraryFilterWindow(libraryQuery, index.Projects()) { Owner = this };
+            string directory = dataRoot;
+            if (!libraryRead && startupLibraryWork.IsCompleted) startupLibraryWork = RefreshStartupLibraryAsync();
+            await startupLibraryWork;
+            var projects = await Task.Run(() => new MeetingLibraryIndex(directory).Projects());
+            if (dataRoot != directory || !SessionRules.CanStart(state) || WindowCloseRequested) return;
+            var dialog = new LibraryFilterWindow(libraryQuery, projects) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
                 libraryQuery = dialog.Query;
-                RefreshRecovery_Click(this, new RoutedEventArgs());
+                startupLibraryWork = RefreshStartupLibraryAsync(rebuild: false);
                 MainTabs.SelectedIndex = 1;
                 UpdateNavigation();
             }
         }
         catch (Exception ex) { RecoveryStatus.Text = UiText.T("筛选未完成：") + ex.Message; }
+        finally { loadingLibraryFilter = false; }
     }
 
     private void MeetingMenu_Click(object sender, RoutedEventArgs e)
@@ -205,6 +211,7 @@ public partial class MainWindow
         catch (Exception ex) { outcome = UiText.T("删除未完成，原件保留：") + ex.Message; }
         finally { deletingMeeting = false; recoveryBusy = false; }
         RefreshRecovery_Click(this, new RoutedEventArgs());
+        await startupLibraryWork;
         RecoveryStatus.Text = outcome;
         UpdateControls(); EnsureMeetingSubtitles(); EnsureTranscriptVersions();
     }

@@ -900,16 +900,7 @@ public partial class MainWindow : Window
     private void RefreshRecovery_Click(object sender, RoutedEventArgs e)
     {
         if (!SessionRules.CanStart(state) || recoveryBusy) return;
-        CancelStartupLibraryRefresh();
-        try
-        {
-            EnsureDataRootAvailable();
-            var index = new ProjectEcho.Core.Library.MeetingLibraryIndex(dataRoot);
-            index.Refresh();
-            ApplyLibraryEntries(index.Query(libraryQuery));
-        }
-        catch (Exception ex) { RecoveryStatus.Text = UiText.T("未能列出录音目录：") + ex.Message; }
-        UpdateControls();
+        startupLibraryWork = RefreshStartupLibraryAsync();
     }
 
     private void RecoverySelection_Changed(object sender, SelectionChangedEventArgs e)

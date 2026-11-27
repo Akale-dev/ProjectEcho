@@ -415,7 +415,7 @@ public partial class MainWindow
         catch { return Path.GetFileName(directory) + " · 信息待检查"; }
     }
 
-    private void FileMeeting_Click(object sender, RoutedEventArgs e)
+    private async void FileMeeting_Click(object sender, RoutedEventArgs e)
     {
         if (!FileMeetingButton.IsEnabled || selectedMeetingDirectory is not { } selectedDirectory) return;
         try
@@ -441,7 +441,8 @@ public partial class MainWindow
             filingDrafts.Remove(directory);
             SelectedMeetingText.Text = MeetingDisplayName(directory);
             RefreshRecovery_Click(this, new RoutedEventArgs());
-            RecoveryStatus.Text = UiText.T("归档信息已保存；原始清单、音轨和时间索引未修改。");
+            await startupLibraryWork;
+            if (selectedMeetingDirectory == directory) RecoveryStatus.Text = UiText.T("归档信息已保存；原始清单、音轨和时间索引未修改。");
             LogMeeting(directory, "edit", "会议标题/项目归档信息已保存；原始清单、音轨和时间索引未修改。");
         }
         catch (Exception ex) { RecoveryStatus.Text = UiText.T("归档失败：") + ex.Message; LogMeeting(selectedMeetingDirectory, "edit", "归档失败：" + ex.Message, "error"); }

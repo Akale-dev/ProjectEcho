@@ -129,6 +129,8 @@ public partial class MainWindow
             if (!WindowCloseRequested && SessionRules.CanStart(state))
             {
                 RefreshRecovery_Click(this, new RoutedEventArgs());
+                await startupLibraryWork;
+                if (WindowCloseRequested || !SessionRules.CanStart(state)) return result;
                 SelectMeeting(result.MeetingDirectory);
                 if (RecoveryBox.ItemsSource is IEnumerable<RecordingDirectory> entries)
                     RecoveryBox.SelectedItem = entries.FirstOrDefault(x => x.Path == result.MeetingDirectory);

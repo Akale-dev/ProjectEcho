@@ -26,7 +26,7 @@ public partial class MainWindow
         var results = new List<string>();
         try
         {
-            RefreshRecovery_Click(this, new RoutedEventArgs());
+            RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
             using (var gate = new ExportHistoryGate())
             {
                 savedMixLoadOperation = (directory, cancellation) => { Interlocked.Increment(ref loads);

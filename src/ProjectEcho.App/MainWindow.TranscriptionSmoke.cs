@@ -55,7 +55,7 @@ public partial class MainWindow
         if (currentMix?.WavePath != savedMixPath || !PlaybackButton.IsEnabled ||
             !beforeReopen.SequenceEqual(Directory.GetFiles(Path.Combine(meeting, "derived"), "*", SearchOption.AllDirectories).Order()))
             throw new InvalidDataException("M3b 普通会议重开未复用校验后的混音或创建了重复文件。");
-        RefreshRecovery_Click(this, new RoutedEventArgs());
+        RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         if (RecoveryBox.SelectedItem is not RecordingDirectory { Date: not null } listed || listed.Path != selectedMeetingDirectory ||
             listed.Name.Contains(Path.GetFileName(meeting), StringComparison.Ordinal))
             throw new InvalidDataException("M3b 会库日期/标题或当前会议选择不同步。");

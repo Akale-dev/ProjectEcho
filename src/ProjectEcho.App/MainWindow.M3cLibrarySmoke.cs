@@ -29,32 +29,44 @@ public partial class MainWindow
         }
         Meeting(first, "保留原文 Meeting 一", "项目 A", "2026-09-29T01:00:00Z", 60000);
         Meeting(second, "Meeting 二", "项目 B", "2026-09-30T01:00:00Z", 180000);
+        var gateMethod = typeof(MeetingLibraryIndex).Assembly.GetType("ProjectEcho.Core.Library.SqliteDerivedCache")!
+            .GetMethod("Gate", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        object libraryGate = gateMethod.Invoke(null, [Path.Combine(fixture, "library.sqlite3")])!;
+        using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
+        int expired = 0;
+        var hold = Task.Run(() =>
+        {
+            lock (libraryGate) { entered.Set(); if (!release.Wait(TimeSpan.FromSeconds(2))) Interlocked.Exchange(ref expired, 1); }
+        }, token);
+        await Task.Run(() => entered.Wait(token), token);
         RefreshRecovery_Click(this, new RoutedEventArgs());
+        release.Set(); await hold; await startupLibraryWork;
+        if (expired != 0) throw new InvalidDataException("Library refresh blocked the UI while waiting for SQLite.");
         if (RecoveryBox.Items.Count != 2 || !File.Exists(Path.Combine(fixture, "library.sqlite3")))
             throw new InvalidDataException("Library UI did not populate from SQLite.");
         if (((RecordingDirectory)RecoveryBox.Items[0]).Path != second) throw new InvalidDataException("Default date order differs.");
         var filter = new LibraryFilterWindow(new(), ["项目 A", "项目 B"]) { Owner = this };
         filter.Minimum.Text = "2"; filter.Maximum.Text = "4"; filter.Sorting.SelectedIndex = 3;
-        libraryQuery = filter.ReadQuery(); RefreshRecovery_Click(this, new RoutedEventArgs());
+        libraryQuery = filter.ReadQuery(); RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         if (RecoveryBox.Items.Count != 1 || ((RecordingDirectory)RecoveryBox.Items[0]).Path != second)
             throw new InvalidDataException("UI duration filter or sort was not applied.");
         filter.Minimum.Text = "5"; filter.Maximum.Text = "2";
         try { filter.ReadQuery(); throw new InvalidDataException("Invalid range accepted."); }
         catch (InvalidDataException ex) when (ex.Message != "Invalid range accepted.") { }
-        libraryQuery = new(Project: "项目 A"); RefreshRecovery_Click(this, new RoutedEventArgs());
+        libraryQuery = new(Project: "项目 A"); RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         if (RecoveryBox.Items.Count != 1 || ((RecordingDirectory)RecoveryBox.Items[0]).Path != first)
             throw new InvalidDataException("Project filter was not applied.");
-        libraryQuery = new(); RefreshRecovery_Click(this, new RoutedEventArgs());
+        libraryQuery = new(); RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         SelectMeeting(first, loadSavedMix: false);
         FiledTitleBox.Text = "原文不随界面语言改变"; FiledProjectBox.Text = "Mixed 项目";
-        FileMeeting_Click(this, new RoutedEventArgs());
+        FileMeeting_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         var stored = File.ReadAllBytes(Path.Combine(first, "filing.json"));
         FiledTitleBox.Text = "未保存编辑";
-        RefreshRecovery_Click(this, new RoutedEventArgs());
+        RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         if (FiledTitleBox.Text != "未保存编辑") throw new InvalidDataException("Refreshing the library discarded unsaved filing edits.");
         FiledTitleBox.Text = "原文不随界面语言改变";
         var images = new List<string>();
-        libraryQuery = new(Project: "Mixed 项目"); RefreshRecovery_Click(this, new RoutedEventArgs());
+        libraryQuery = new(Project: "Mixed 项目"); RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         Width = MinWidth; Height = MinHeight;
         foreach (string language in new[] { "en", "zh-Hant", "zh-CN" })
         {
@@ -117,7 +129,7 @@ public partial class MainWindow
             filter.Show(); filter.UpdateLayout(); filter.Close();
         }
         NavigateTo(1);
-        libraryQuery = new(); RefreshRecovery_Click(this, new RoutedEventArgs());
+        libraryQuery = new(); RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         await transcriptWork; await replayLoadWork; await savedMixWork;
         var entry = RecoveryBox.Items.Cast<RecordingDirectory>().Single(x => x.Path == first);
         var button = new Button { DataContext = entry };
@@ -149,7 +161,7 @@ public partial class MainWindow
         string deleted = Directory.GetDirectories(Directory.GetDirectories(Path.Combine(fixture, "DeletedMeetings")).Single()).Single();
         if (!stored.SequenceEqual(File.ReadAllBytes(Path.Combine(deleted, "filing.json"))))
             throw new InvalidDataException("Recoverable deletion changed originals.");
-        RefreshRecovery_Click(this, new RoutedEventArgs());
+        RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         if (RecoveryBox.Items.Count != 1) throw new InvalidDataException("Deleted meeting resurrected.");
         return new { Status = "PASS", SqliteLibrary = true, FilterSort = true, InvalidRanges = true,
             ConfirmationAcceptedAndCancelled = true, RecordingDeletionGuard = true, RecoverableDeleteOriginalsUnchanged = true,
