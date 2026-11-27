@@ -107,12 +107,20 @@ public static class TranscriptService
     }
 
     public static TranscriptRevision Load(string meetingDirectory, string revisionId, CancellationToken cancellationToken = default)
+        => Load(meetingDirectory, revisionId, cancellationToken, forSearch: false);
+
+    private static TranscriptRevision Load(string meetingDirectory, string revisionId, CancellationToken cancellationToken, bool forSearch)
     {
         string meeting = TranscriptFiles.Meeting(meetingDirectory);
         if (!Guid.TryParseExact(revisionId, "N", out _)) throw new InvalidDataException("转写版本标识无效。");
         string[] paths = new[] { "original", "reviewed" }.Select(kind => TranscriptFiles.Inside(meeting, $"transcripts/{kind}/{revisionId}/revision.json")).Where(File.Exists).ToArray();
         if (paths.Length != 1) throw new InvalidDataException("转写版本未找到或冲突。");
-        byte[] bytes = TranscriptFiles.ReadBounded(paths[0], cancellationToken, 32 * 1024 * 1024);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var metadata = TranscriptFiles.ReadLock(paths[0]);
+        var stamp = forSearch ? LocalFileStamp.Read(metadata) : null;
+        if (forSearch && SearchRevisionCache.Find(meeting, paths[0], stamp) is { } cached) return cached;
+        if (metadata.Length > 32L * 1024 * 1024) throw new InvalidDataException("规范化转写超过 32 MiB。");
+        var bytes = new byte[checked((int)metadata.Length)]; metadata.ReadExactly(bytes);
         using var document = TranscriptFiles.ParseJson(bytes);
         var revision = JsonSerializer.Deserialize<TranscriptRevision>(document.RootElement.GetRawText(), TranscriptFiles.Json)
             ?? throw new InvalidDataException("转写版本为空。");
@@ -126,12 +134,17 @@ public static class TranscriptService
         if (revision.SourceTimeMapping is null || revision.Warnings is null || revision.SourceTimeMapping.Count > 10000 || revision.Warnings.Count > 10000)
             throw new InvalidDataException("转写映射/提示元数据无效。");
         string original = TranscriptFiles.Inside(meeting, revision.OriginalFile);
-        if (TranscriptFiles.Hash(TranscriptFiles.ReadBounded(original, cancellationToken)) != revision.OriginalSha256)
+        using var raw = TranscriptFiles.ReadLock(original);
+        if (raw.Length > TranscriptFiles.MaximumFileBytes || TranscriptFiles.Hash(raw, cancellationToken) != revision.OriginalSha256)
             throw new InvalidDataException("原始转写 SHA-256 不一致；请保留现场检查损坏，不覆盖原稿。");
+        if (forSearch) SearchRevisionCache.Remember(paths[0], stamp, LocalFileStamp.Read(raw), revision);
         return revision;
     }
 
     public static IReadOnlyList<TranscriptRevision> ListRevisions(string meetingDirectory, CancellationToken cancellationToken = default)
+        => ListRevisions(meetingDirectory, cancellationToken, forSearch: false);
+
+    private static IReadOnlyList<TranscriptRevision> ListRevisions(string meetingDirectory, CancellationToken cancellationToken, bool forSearch)
     {
         string meeting = TranscriptFiles.Meeting(meetingDirectory); var revisions = new List<TranscriptRevision>();
         foreach (string kind in new[] { "original", "reviewed" })
@@ -144,11 +157,14 @@ public static class TranscriptService
                 string id = Path.GetFileName(directory);
                 if (!Guid.TryParseExact(id, "N", out _)) continue; // Incomplete .pending-* never masquerades as a saved revision.
                 if (revisions.Count >= 2000) throw new InvalidDataException("会议转写超过 2000 个版本，请缩小检索范围。");
-                revisions.Add(Load(meeting, id, cancellationToken));
+                revisions.Add(Load(meeting, id, cancellationToken, forSearch));
             }
         }
         return revisions.OrderByDescending(r => r.ImportedAt).ToArray();
     }
+
+    internal static IReadOnlyList<TranscriptRevision> ListSearchRevisions(string meetingDirectory, CancellationToken token) =>
+        ListRevisions(meetingDirectory, token, forSearch: true);
 
     public static IReadOnlyList<TranscriptSearchHit> Search(string meetingDirectory, string query,
         CancellationToken cancellationToken = default)

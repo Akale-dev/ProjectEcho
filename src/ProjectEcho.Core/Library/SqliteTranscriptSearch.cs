@@ -8,6 +8,7 @@ namespace ProjectEcho.Core.Library;
 
 internal static class SqliteTranscriptSearch
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TranscriptRevision, byte[]> revisionDigests = new();
     private const string Schema = """
         CREATE TABLE source_state (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL);
         CREATE TABLE segments (id INTEGER PRIMARY KEY, revision_id TEXT NOT NULL, segment_id TEXT NOT NULL,
@@ -23,7 +24,7 @@ internal static class SqliteTranscriptSearch
         string meeting = TranscriptFiles.Meeting(meetingDirectory);
         // Load verifies originals and all timing metadata before anything can become a search result.
         // A cache can never replace a revision or elevate corrupted JSON to a trusted transcript.
-        var revisions = TranscriptService.ListRevisions(meeting, cancellationToken);
+        var revisions = TranscriptService.ListSearchRevisions(meeting, cancellationToken);
         string database = TranscriptFiles.Inside(meeting, "transcripts/search.sqlite3");
         string fingerprint = Fingerprint(revisions);
         var authoritative = revisions.SelectMany(revision => revision.Segments.Select(segment => (revision, segment)))
@@ -130,7 +131,8 @@ internal static class SqliteTranscriptSearch
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var revision in revisions)
-            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(revision, TranscriptFiles.Json));
+            hash.AppendData(revisionDigests.GetValue(revision, static item =>
+                SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(item, TranscriptFiles.Json))));
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 }

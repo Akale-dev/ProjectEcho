@@ -45,6 +45,7 @@ internal static partial class M31ReviewTests
         Test(21, "WebVTT cue text escapes markup and round trips exactly once", () => M3SubtitleExportTests.EscapedCue(output));
         Test(24, "the synthetic ASR child exits when its owner dies", () => M3WhisperTests.OwnerExit(output));
         Test(24, "model hash reuse detects same-size rewrites with restored write time", () => M3WhisperTests.ModelHashReuse(output));
+        Test(28, "unchanged search revisions are reused and backdated source changes are detected", () => SearchReuse(output));
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 
@@ -92,6 +93,23 @@ internal static partial class M31ReviewTests
         var finish = Task.Run(async () => { await Task.Delay(16000); child.StandardInput.Close(); });
         try { client.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult(); }
         finally { finish.GetAwaiter().GetResult(); client.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+    }
+
+    private static void SearchReuse(string output)
+    {
+        string meeting = M3TranscriptTests.Meeting(output, "search-reuse");
+        string srt = M3TranscriptTests.Input(output, "literal.srt", "1\n00:00:00,100 --> 00:00:00,300\nalpha beta");
+        var inserted = ProjectEcho.Core.Transcription.TranscriptService.Import(new(meeting, "search-reuse", 1000, srt, IsSynthetic: true));
+        var first = ProjectEcho.Core.Transcription.TranscriptService.ListSearchRevisions(meeting, default).Single();
+        var next = ProjectEcho.Core.Transcription.TranscriptService.ListSearchRevisions(meeting, default).Single();
+        if (!ReferenceEquals(first, next)) throw new InvalidDataException("Repeated search reloaded unchanged revisions.");
+        if (ProjectEcho.Core.Transcription.TranscriptService.Search(meeting, "alpha").Count != 1) throw new InvalidDataException("Missing hit.");
+        string original = Path.Combine(meeting, inserted.OriginalFile);
+        var modified = File.GetLastWriteTimeUtc(original);
+        string before = File.ReadAllText(original); File.WriteAllText(original, before.Replace("alpha", "omega")); File.SetLastWriteTimeUtc(original, modified);
+        try { ProjectEcho.Core.Transcription.TranscriptService.Search(meeting, "alpha"); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidDataException("Search trusted an edited original.");
     }
 
     private static void ActiveTree()
