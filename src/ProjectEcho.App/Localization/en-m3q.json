@@ -19,7 +19,7 @@
   "深色": "Dark",
   "相邻重叠（秒）": "Overlap (s)",
   "系统默认（Segoe UI / 微软雅黑）": "System default (Segoe UI / Microsoft YaHei)",
-  "自动（已安装则优先 SF Pro / 苹方）": "Automatic (SF Pro / PingFang when installed)",
+  "自动（已安装则优先 SF Pro / 苹方）": "Automatic (SF Pro / PingFang)",
   "识别与导入": "Recognize & import",
   "资料与日志": "Details & log",
   "本地识别": "Local recognition",
@@ -58,5 +58,18 @@
   "导入已有录音…": "Import a recording…",
   "没有检测到使用声音的应用": "No apps using audio detected",
   "没有匹配的进程": "No matching process",
-  "选择麦克风": "Select microphone"
+  "选择麦克风": "Select microphone",
+  "备注": "Notes",
+  "备注最多 5000 字。": "Notes can be at most 5000 characters.",
+  "撤销修改": "Undo changes",
+  "把选中的字幕恢复为已保存的文字和时间": "Restore the selected subtitle to its saved text and times",
+  "好": "OK",
+  "删除": "Delete",
+  "还有 {0} 个字幕版本的修改未保存": "{0} subtitle version(s) have unsaved changes",
+  "关闭后这些修改会丢失。": "They will be lost if you close now.",
+  "放弃并关闭": "Discard and Close",
+  "返回": "Go Back",
+  "正在录音，尚未保存": "The recording is not saved yet",
+  "可以停止并保存后关闭窗口，也可以继续录音。": "Stop and save before closing, or keep recording.",
+  "继续录音": "Keep Recording"
 }

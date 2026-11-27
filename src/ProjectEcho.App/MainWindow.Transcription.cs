@@ -90,6 +90,7 @@ public partial class MainWindow
         view.CopySegmentButton.Click += (_, _) => CopyTranscriptSegment();
         view.SearchButton.Click += (_, _) => StartTranscriptWork(SearchTranscriptsAsync, reportReviewErrors: true);
         view.SaveRevisionButton.Click += (_, _) => StartTranscriptWork(SaveTranscriptRevisionAsync, "edit", visibleSegment?.Directory);
+        view.RevertSegmentButton.Click += (_, _) => RevertSelectedTranscriptSegment();
         view.EditBox.TextChanged += (_, _) => TranscriptDraftInputChanged();
         view.StartTimestampBox.TextChanged += (_, _) => TranscriptDraftInputChanged();
         view.EndTimestampBox.TextChanged += (_, _) => TranscriptDraftInputChanged();
@@ -273,6 +274,8 @@ public partial class MainWindow
         view.StopListeningButton.IsEnabled = open && SessionRules.CanPlayback(state);
         view.EditBox.IsEnabled = open && !transcriptBusy && visibleSegment is not null;
         view.StartTimestampBox.IsEnabled = view.EndTimestampBox.IsEnabled = view.EditBox.IsEnabled;
+        view.RevertSegmentButton.IsEnabled = view.EditBox.IsEnabled && visibleSegment is { } editing &&
+            DraftFor(editing.Directory, editing.Revision).IsEdited(editing.Segment);
         UpdateTranscriptDraftStatus();
         RefreshTranscriptTimingBounds();
         // Leave validation reachable: a missing meeting/mix gets an actionable field outline.
@@ -327,7 +330,7 @@ public partial class MainWindow
         transcriptBusy = true;
         using var cancellation = new CancellationTokenSource(); transcriptCancellation = cancellation;
         UpdateControls();
-        if (logCategory is not null) LogMeeting(logDirectory, logCategory, "文字任务已开始。Ver. M3P Lite");
+        if (logCategory is not null) LogMeeting(logDirectory, logCategory, "文字任务已开始。" + VersionLabel);
         try { await operation(); }
         catch (OperationCanceledException)
         {

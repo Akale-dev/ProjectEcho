@@ -88,7 +88,7 @@ public partial class MainWindow
                 // The brand group now sits at the left of the 44 DIP toolbar, clear of the centred navigation.
                 double navigationLeft = RecordNavigationButton.TranslatePoint(new Point(), rootGrid).X;
                 Need(Math.Abs(PageHeader.ActualHeight - 44) < 0.1 && logoLeft >= 8 && versionRight <= navigationLeft - 8 &&
-                    BrandNameText.ActualWidth > 0 && ApplicationVersionText.Text == "Ver. M3P Lite",
+                    BrandNameText.ActualWidth > 0 && ApplicationVersionText.Text == "Ver. M3.1 Lite",
                     "The toolbar brand group is clipped or collides with the navigation.");
                 Need(ApplicationVersionText.ActualWidth > 0 && BrandHeaderPanel.IsVisible && RecordingProcessingCard.IsVisible &&
                     RecordingProcessingHeading.Text == UiText.T("录后处理"), "Version or localized recording card is absent.");
@@ -137,7 +137,7 @@ public partial class MainWindow
                 "Finishing old B after starting C contaminated C's card or enabled playback.");
             foreach (var original in originals) Need(CloseFixtureHash(original.Key) == original.Value, "The UI changed original audio or clock metadata.");
             Need(host is null && !microphoneEnabled && player.Source is null, "The display smoke started audio collection or playback.");
-            return new { Status = "PASS", Version = "M3P Lite", SyntheticOnly = true,
+            return new { Status = "PASS", Version = "M3.1 Lite", SyntheticOnly = true,
                 CaptureStarted = false, MicrophoneCollected = false, PlaybackStarted = false,
                 Layouts = layouts, Durations = durations, Images = images, RecordingRequestOwnerIndependentOfSelection = true,
                 BeginApplyEndAndRestoredReceiptVisible = true, SuccessFailureCancelAndNextRecording = true,

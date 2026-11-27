@@ -40,7 +40,7 @@ public partial class MainWindow
     private void RememberFilingDraft()
     {
         if (selectedMeetingDirectory is not { } directory || selectedFilingBaseline is null) return;
-        var current = new Filing(FiledTitleBox.Text, FiledProjectBox.Text);
+        var current = new Filing(FiledTitleBox.Text, FiledProjectBox.Text, FiledNotesBox.Text);
         if (current != selectedFilingBaseline) filingDrafts[directory] = current;
         else filingDrafts.Remove(directory);
     }
@@ -128,9 +128,10 @@ public partial class MainWindow
         delete.Click += async (_, _) =>
         {
             if (!CanDeleteMeeting) return;
-            bool confirmed = deletionConfirmationOverride?.Invoke(entry.Name) ?? MessageBox.Show(this,
-                    UiText.F($"删除会议“{entry.Name}”？\n会议、录音与转写将移到数据目录内的 DeletedMeetings，可从该目录恢复。"),
-                    UiText.T("确认删除会议"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            // The existing sentence is "question\nconsequence"; the dialog shows them as statement and detail.
+            string[] question = UiText.F($"删除会议“{entry.Name}”？\n会议、录音与转写将移到数据目录内的 DeletedMeetings，可从该目录恢复。").Split('\n', 2);
+            bool confirmed = deletionConfirmationOverride?.Invoke(entry.Name) ?? AppDialog.Confirm(this, question[0],
+                question.Length > 1 ? question[1] : null, UiText.T("删除"), UiText.T("取消"), destructive: true);
             if (!confirmed) return;
             recoveryWork = DeleteMeetingAsync(entry.Path);
             await recoveryWork;

@@ -64,7 +64,7 @@
     </Style>
     <!-- The microphone control keeps its Button semantics; the two named children are the off and on drawings. -->
     <Style x:Key="MicImageButton" TargetType="Button">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Width" Value="36"/><Setter Property="Height" Value="22"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Grid x:Name="MicChrome" Background="Transparent">
@@ -73,7 +73,7 @@
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="MicChrome" Property="Opacity" Value="0.76"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+          <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:Ui.KeyboardMode" Value="True"/></MultiTrigger.Conditions><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></MultiTrigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="MicChrome" Property="Opacity" Value="0.4"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
@@ -98,18 +98,9 @@
     <Border x:Name="PageHeader" Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource ToolbarLineBrush}" BorderThickness="0,0,0,1">
       <Grid>
         <StackPanel x:Name="BrandHeaderPanel" Orientation="Horizontal" HorizontalAlignment="Left" Margin="14,0,0,0">
-          <!-- Native vector geometry from Assets/ProjectEcho.svg stays sharp at every display scale. -->
-          <Image x:Name="BrandLogo" Width="20" Height="20" VerticalAlignment="Center">
-            <Image.Source><DrawingImage><DrawingImage.Drawing><DrawingGroup>
-              <GeometryDrawing Brush="Transparent"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,256,256"/></GeometryDrawing.Geometry></GeometryDrawing>
-              <GeometryDrawing Brush="#141413"><GeometryDrawing.Geometry><RectangleGeometry Rect="8,8,240,240" RadiusX="60" RadiusY="60"/></GeometryDrawing.Geometry></GeometryDrawing>
-              <GeometryDrawing Geometry="M64,110 V146 M96,79 V177 M128,99 V157"><GeometryDrawing.Pen><Pen Brush="#FAF9F5" Thickness="18" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
-              <GeometryDrawing Geometry="M159,95 Q189,128 159,161 M183,73 Q233,128 183,183"><GeometryDrawing.Pen><Pen Brush="#D97757" Thickness="13" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
-              <GeometryDrawing Brush="#D97757"><GeometryDrawing.Geometry><EllipseGeometry Center="192,48" RadiusX="12" RadiusY="12"/></GeometryDrawing.Geometry></GeometryDrawing>
-            </DrawingGroup></DrawingImage.Drawing></DrawingImage></Image.Source>
-          </Image>
+          <Image x:Name="BrandLogo" Width="20" Height="20" VerticalAlignment="Center" Source="{StaticResource BrandLogoImage}"/>
           <TextBlock x:Name="BrandNameText" Text="ProjectEcho" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
-          <TextBlock x:Name="ApplicationVersionText" Text="Ver. M3P Lite" Foreground="{DynamicResource FaintBrush}" FontSize="10.5" Margin="8,2,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="ApplicationVersionText" Text="Ver. M3.1 Lite" Foreground="{DynamicResource FaintBrush}" FontSize="10.5" Margin="8,2,0,0" VerticalAlignment="Center"/>
         </StackPanel>
 
         <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource SidebarSelectedBrush}" CornerRadius="8" Padding="1,2" WindowChrome.IsHitTestVisibleInChrome="True">
@@ -405,8 +396,8 @@
                 <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource NavigationItem}"><EventSetter Event="PreviewMouseLeftButtonUp" Handler="MeetingNavigation_Click"/></Style></ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate><DataTemplate>
                   <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel VerticalAlignment="Center" Margin="0,6">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" LineHeight="18" LineStackingStrategy="BlockLineHeight" MaxHeight="36" ToolTip="{Binding Name}" ToolTipOpening="FullTextTip_Opening"/>
                       <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"><Run Text="{Binding DateLabel, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding DetailLabel, Mode=OneWay}"/></TextBlock>
                     </StackPanel>
                     <Button x:Name="RecognitionMeetingButton" Grid.Column="1" Content="{DynamicResource Loc09F0210AF5EAB2F9}" Click="RecognitionMeeting_Click" Height="19" MinHeight="19" Padding="7,0" Margin="6,0,0,0" FontSize="11" Background="{DynamicResource PrimaryBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderThickness="0" local:Ui.Radius="10" VerticalAlignment="Center">
@@ -429,7 +420,7 @@
                   <ListBoxItem Content="{DynamicResource Loc3DAF40FF93D1A184}" MinHeight="26" Padding="13,0"/><ListBoxItem Content="{DynamicResource Loc63D3CF3B67BCA267}" MinHeight="26" Padding="13,0"/><ListBoxItem Content="{DynamicResource Loc76420433F22D1C80}" MinHeight="26" Padding="13,0"/><ListBoxItem Content="{DynamicResource Loc9B21CBBBF17E540B}" MinHeight="26" Padding="13,0"/>
                 </ListBox>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
-                  <TextBlock x:Name="SelectedMeetingText" Text="{DynamicResource LocDAB87FACF68EBB8D}" FontSize="16" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="SelectedMeetingText" Text="{DynamicResource LocDAB87FACF68EBB8D}" FontSize="16" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" ToolTipOpening="FullTextTip_Opening"/>
                   <TextBlock x:Name="MeetingDurationText" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
               </DockPanel>
@@ -442,11 +433,13 @@
                 <TabItem Header="{DynamicResource Loc2ED7A7DC7C24088A}">
                   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="22,18"><StackPanel>
                     <StackPanel x:Name="RecoveryPanel">
-                      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="160"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel><TextBlock Text="{DynamicResource LocC3405F8C7D9D392A}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="FiledTitleBox"/></StackPanel>
-                        <StackPanel Grid.Column="2"><TextBlock Text="{DynamicResource Loc79F326BE4409D51F}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="FiledProjectBox" Text="{DynamicResource Loc54B89F901274588B}"/></StackPanel>
-                        <Button x:Name="FileMeetingButton" Grid.Column="4" Content="{DynamicResource LocDF773B41EF8AA5AC}" Click="FileMeeting_Click" IsEnabled="False" Style="{StaticResource PrimaryButton}" MinHeight="30" Margin="0" VerticalAlignment="Bottom"/>
-                      </Grid>
+                      <TextBlock Text="{DynamicResource LocC3405F8C7D9D392A}" Style="{StaticResource FieldLabel}"/>
+                      <TextBox x:Name="FiledTitleBox" MaxLength="200" AutomationProperties.Name="{DynamicResource LocC3405F8C7D9D392A}"/>
+                      <TextBlock Text="{DynamicResource Loc79F326BE4409D51F}" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
+                      <TextBox x:Name="FiledProjectBox" Text="{DynamicResource Loc54B89F901274588B}" MaxLength="100" Width="260" HorizontalAlignment="Left" AutomationProperties.Name="{DynamicResource Loc79F326BE4409D51F}"/>
+                      <TextBlock Text="{DynamicResource LocDAEDE9881787ABE7}" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
+                      <TextBox x:Name="FiledNotesBox" AcceptsReturn="True" TextWrapping="Wrap" Height="96" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MaxLength="5000" AutomationProperties.Name="{DynamicResource LocDAEDE9881787ABE7}"/>
+                      <Button x:Name="FileMeetingButton" Content="{DynamicResource LocDF773B41EF8AA5AC}" Click="FileMeeting_Click" IsEnabled="False" Style="{StaticResource PrimaryButton}" MinHeight="30" MinWidth="88" Margin="0,12,0,0" HorizontalAlignment="Left"/>
                       <Border Style="{StaticResource Well}" Padding="14,12" Margin="0,16,0,0">
                         <TextBlock x:Name="MeetingMetadataText" Text="{DynamicResource Loc153B06E16B921449}" Foreground="{DynamicResource MutedBrush}" LineHeight="20"/>
                       </Border>
@@ -634,7 +627,9 @@
                   </Border>
                   <Border Style="{StaticResource Row}">
                     <DockPanel LastChildFill="False"><TextBlock Text="{DynamicResource Loc3D13868593AE4EEB}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
-                      <Button x:Name="LanguageButton" DockPanel.Dock="Right" Content="EN/中" Click="Language_Click" Margin="0" MinWidth="76" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc3D13868593AE4EEB}"/>
+                      <ComboBox x:Name="InterfaceLanguageBox" DockPanel.Dock="Right" Width="290" SelectionChanged="InterfaceLanguage_Changed" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc3D13868593AE4EEB}">
+                        <ComboBoxItem Content="简体中文" Tag="zh-CN"/><ComboBoxItem Content="繁體中文" Tag="zh-Hant"/><ComboBoxItem Content="English" Tag="en"/>
+                      </ComboBox>
                     </DockPanel>
                   </Border>
                   <Border Style="{StaticResource LastRow}">

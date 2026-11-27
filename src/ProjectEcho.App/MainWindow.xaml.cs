@@ -58,6 +58,7 @@ public partial class MainWindow : Window
         levelPreviewNativeEnabled = enumerateSourcesOnLoad;
         UiText.SetLanguage(enumerateSourcesOnLoad ? ReadInterfaceLanguage() : "zh-CN");
         InitializeComponent();
+        Ui.TrackKeyboardMode(this);
         if (enumerateSourcesOnLoad) RestoreAppearance();
         dataRoot = InitializeDataRoot(enumerateSourcesOnLoad, dataRootPreferencePathOverride);
         InitializeTranscription();
@@ -244,7 +245,7 @@ public partial class MainWindow : Window
         FlushMeetingWhisperPrompt();
         recordingLogDirectory = trial ? null : options.SessionDirectory;
         pendingRecordingLog.Clear();
-        LogRecordingStatus($"Ver. M3P Lite · Windows {Environment.OSVersion.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · NAudio 3.1.0\n录音请求：{options.Mode}；MicEnabled={options.MicrophoneEnabled}。");
+        LogRecordingStatus($"{VersionLabel} · Windows {Environment.OSVersion.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · NAudio 3.1.0\n录音请求：{options.Mode}；MicEnabled={options.MicrophoneEnabled}。");
         isTrial = trial;
         fixedMicrophoneId = options.MicrophoneDeviceId;
         fixedMicrophoneName = options.MicrophoneEnabled ? (MicBox.SelectedItem as AudioDevice)?.Name : null;
@@ -268,6 +269,7 @@ public partial class MainWindow : Window
         stopRequested = false;
         mixedPath = null;
         selectedMeetingDirectory = null;
+        returnMeetingDirectory = null;
         currentMix = null;
         SelectedMeetingText.Text = UiText.T("本场录音保存后将自动生成完整混音。");
         ConnectionText.Text = UiText.T("捕获连接：正在启动 CaptureHost");
@@ -889,8 +891,9 @@ public partial class MainWindow : Window
                 UpdateControls();
                 return;
             }
-            if (MessageBox.Show(this, UiText.T("录音会话尚未保存。是否停止并保存后关闭窗口？\n选择“否”将保持窗口和当前录音状态。"),
-                    UiText.T("关闭录音窗口"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            // Stopping a live recording is the consequential choice, so "keep recording" holds Enter and Esc.
+            if (!AppDialog.Confirm(this, UiText.T("正在录音，尚未保存"), UiText.T("可以停止并保存后关闭窗口，也可以继续录音。"),
+                    UiText.T("停止并保存"), UiText.T("继续录音"), confirmIsDefault: false))
                 return;
             closeAfterSave = true;
             CancelBackgroundForClose();

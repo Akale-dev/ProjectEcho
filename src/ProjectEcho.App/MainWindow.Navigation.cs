@@ -108,7 +108,21 @@ public partial class MainWindow
     {
         MainTabs.SelectedIndex = 1;
         if (!libraryRead) RefreshRecovery_Click(this, e);
+        RestoreMeetingAfterRecordingVisit();
         UpdateNavigation();
+    }
+
+    // The meeting that was open when the user went to the recording page. Visiting that page still
+    // closes it (playback stops, the recording draft is clean); coming back without having recorded reopens it.
+    private string? returnMeetingDirectory;
+
+    private void RestoreMeetingAfterRecordingVisit()
+    {
+        if (returnMeetingDirectory is not { } directory) return;
+        returnMeetingDirectory = null;
+        if (selectedMeetingDirectory is not null || !CanNavigateMeetings || RecoveryBox.ItemsSource is not IEnumerable<RecordingDirectory> meetings ||
+            !meetings.Any(entry => string.Equals(entry.Path, directory, StringComparison.OrdinalIgnoreCase))) return;
+        SelectMeeting(directory, loadSavedMix: SessionRules.CanPlayback(state));
     }
 
     private void MeetingTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -158,7 +172,12 @@ public partial class MainWindow
     {
         if (sender is Button { Tag: string index } && int.TryParse(index, out var page))
         {
-            if (page == 0 && ReferenceEquals(sender, RecordNavigationButton)) ClearMeetingForNewRecording();
+            if (page == 0 && ReferenceEquals(sender, RecordNavigationButton))
+            {
+                string? open = selectedMeetingDirectory;
+                ClearMeetingForNewRecording();
+                if (open is not null && selectedMeetingDirectory is null) returnMeetingDirectory = open;
+            }
             NavigateTo(page);
         }
     }
@@ -181,7 +200,7 @@ public partial class MainWindow
         currentMix = null; mixedPath = null; lastExportDirectory = null;
         SelectedMeetingText.Text = UiText.T("选择一场会议");
         MeetingMetadataText.Text = UiText.T("点击左侧会议选择历史记录。");
-        FiledTitleBox.Clear(); FiledProjectBox.Text = "未分类";
+        FiledTitleBox.Clear(); FiledProjectBox.Text = "未分类"; FiledNotesBox.Clear();
         selectedFilingBaseline = null;
         // This is navigation back to the recording draft. Only completing a session
         // resets its title; changing pages or browsing an older meeting does not.

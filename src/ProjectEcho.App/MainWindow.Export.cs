@@ -75,6 +75,7 @@ public partial class MainWindow
         if (loadSavedMix && IsLoadingSavedMix(directory) &&
             string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase)) return;
         RememberFilingDraft();
+        returnMeetingDirectory = null;
         ClearSavedMixPlaybackRequest();
         savedMixCancellation?.Cancel();
         ResetTranscriptPlayback();
@@ -95,6 +96,7 @@ public partial class MainWindow
             var draft = filingDrafts.GetValueOrDefault(selectedMeetingDirectory, filing);
             FiledTitleBox.Text = draft.Title;
             FiledProjectBox.Text = draft.Project;
+            FiledNotesBox.Text = draft.Notes;
             var entry = ReadMeetingListEntry(selectedMeetingDirectory);
             selectedDurationDirectory = selectedMeetingDirectory;
             selectedDurationMs = entry.DurationMs;
@@ -370,7 +372,9 @@ public partial class MainWindow
         }
     }
 
-    private sealed record Filing(string Title, string Project);
+    // Notes are free text kept beside the title in filing.json; nothing else reads or exports them.
+    private sealed record Filing(string Title, string Project, string Notes = "");
+    private const int MaximumNotesCharacters = 5000;
 
     private static Filing ReadFiling(string directory)
     {
@@ -384,7 +388,9 @@ public partial class MainWindow
             var node = json.RootElement;
             string title = node.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
             string project = node.TryGetProperty("project", out var p) ? p.GetString() ?? "未分类" : "未分类";
-            return new(title.Length > 200 ? title[..200] : title, project.Length > 100 ? project[..100] : project);
+            string notes = node.TryGetProperty("notes", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
+            return new(title.Length > 200 ? title[..200] : title, project.Length > 100 ? project[..100] : project,
+                notes.Length > MaximumNotesCharacters ? notes[..MaximumNotesCharacters] : notes);
         }
         return new(Path.GetFileName(directory), "未分类");
     }
@@ -403,19 +409,21 @@ public partial class MainWindow
             // The visible meeting can be the newly saved session while the history
             // picker still highlights an older meeting. File exactly what is shown.
             string directory = ValidateRecordingDirectory(selectedDirectory);
-            string title = FiledTitleBox.Text.Trim(), project = FiledProjectBox.Text.Trim();
+            string title = FiledTitleBox.Text.Trim(), project = FiledProjectBox.Text.Trim(), notes = FiledNotesBox.Text.Trim();
             if (title.Length is < 1 or > 200 || project.Length > 100) throw new InvalidDataException(UiText.T("标题须为 1–200 字；项目最多 100 字。"));
+            if (notes.Length > MaximumNotesCharacters || notes.Contains('\0')) throw new InvalidDataException(UiText.T("备注最多 5000 字。"));
             string path = Path.Combine(directory, "filing.json");
             RejectReparseAncestors(path);
             string temporary = Path.Combine(directory, "filing-" + Guid.NewGuid().ToString("N") + ".tmp");
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, new { title, project = project.Length == 0 ? "未分类" : project });
+                JsonSerializer.Serialize(stream, new { title, project = project.Length == 0 ? "未分类" : project, notes });
                 stream.Flush(true);
             }
             RejectReparseAncestors(path);
             File.Move(temporary, path, true);
-            selectedFilingBaseline = new(title, project.Length == 0 ? "未分类" : project);
+            selectedFilingBaseline = new(title, project.Length == 0 ? "未分类" : project, notes);
+            FiledNotesBox.Text = notes;
             filingDrafts.Remove(directory);
             SelectedMeetingText.Text = MeetingDisplayName(directory);
             RefreshRecovery_Click(this, new RoutedEventArgs());

@@ -18,6 +18,40 @@ public static class Ui
         "State", typeof(string), typeof(Ui), new FrameworkPropertyMetadata(""));
     public static string GetState(DependencyObject element) => (string)element.GetValue(StateProperty);
     public static void SetState(DependencyObject element, string value) => element.SetValue(StateProperty, value);
+
+    /// <summary>
+    /// True while the window is being driven from the keyboard. Templates show their focus ring only then,
+    /// so a mouse click leaves no ring behind on the control that was clicked.
+    /// </summary>
+    public static readonly DependencyProperty KeyboardModeProperty = DependencyProperty.RegisterAttached(
+        "KeyboardMode", typeof(bool), typeof(Ui), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+    public static bool GetKeyboardMode(DependencyObject element) => (bool)element.GetValue(KeyboardModeProperty);
+    public static void SetKeyboardMode(DependencyObject element, bool value) => element.SetValue(KeyboardModeProperty, value);
+
+    public static void TrackKeyboardMode(Window window)
+    {
+        window.PreviewKeyDown += (_, e) =>
+        {
+            var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            if (key is System.Windows.Input.Key.Tab or System.Windows.Input.Key.Left or System.Windows.Input.Key.Right or
+                System.Windows.Input.Key.Up or System.Windows.Input.Key.Down or System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt)
+                SetKeyboardMode(window, true);
+        };
+        window.PreviewMouseDown += (_, _) => SetKeyboardMode(window, false);
+    }
+
+    /// <summary>Gives a secondary window the owner's current theme brushes and font, which live in the owner's resources.</summary>
+    public static void AdoptTheme(Window dialog, Window? owner)
+    {
+        if (owner is not null)
+        {
+            if (owner.IsLoaded) dialog.Owner = owner;
+            dialog.Resources.MergedDictionaries.Add(owner.Resources);
+        }
+        dialog.SetResourceReference(System.Windows.Controls.Control.FontFamilyProperty, "AppFontFamily");
+        dialog.FontSize = 13;
+        TrackKeyboardMode(dialog);
+    }
 }
 
 /// <summary>

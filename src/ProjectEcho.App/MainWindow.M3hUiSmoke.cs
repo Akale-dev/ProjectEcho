@@ -61,7 +61,7 @@ public partial class MainWindow
             useDarkTheme = dark; ApplyVisualTheme(); NavigateTo(0); UpdateControls();
             await RenderAsync();
             string label = language + (dark ? "-dark" : "-light");
-            Need(ApplicationVersionText.Text == "Ver. M3P Lite", "The UI version does not identify M3H.");
+            Need(ApplicationVersionText.Text == "Ver. M3.1 Lite", "The UI version does not identify M3H.");
             Need(RefreshButton.IsVisible && RefreshButton.IsEnabled && StartButton.IsVisible && StartButton.IsEnabled,
                 "Refresh sources or Start recording is not reachable on the recording page.");
             Need(MicOffMark.IsVisible && !MicIconBody.IsVisible && !microphoneRequested &&

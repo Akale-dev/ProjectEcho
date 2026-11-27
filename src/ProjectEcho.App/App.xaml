@@ -52,6 +52,7 @@
     <Geometry x:Key="IconChevronDown">M 6,9 L 12,15 L 18,9</Geometry>
     <Geometry x:Key="IconChevronRight">M 9,6 L 15,12 L 9,18</Geometry>
     <Geometry x:Key="IconUpDown">M 2,5 L 5,2 L 8,5 M 2,9 L 5,12 L 8,9</Geometry>
+    <Geometry x:Key="IconUndo">M 9,14 L 4,9 L 9,4 M 4,9 H 14 A 5.5,5.5 0 0 1 14,20 H 10</Geometry>
     <Geometry x:Key="IconExport">M 12,4 V 15 M 7,11 L 12,16 L 17,11 M 5,20 H 19</Geometry>
     <Geometry x:Key="IconImport">M 12,15 V 4 M 7,8 L 12,3 L 17,8 M 5,20 H 19</Geometry>
     <Geometry x:Key="IconSpeaker">M 4,9 V 15 H 8 L 13,19 V 5 L 8,9 Z M 17,9 A 4,4 0 0 1 17,15</Geometry>
@@ -61,6 +62,25 @@
     <Geometry x:Key="IconClose">M 0,0 L 10,10 M 10,0 L 0,10</Geometry>
     <Geometry x:Key="PlayPlaybackGeometry">M 2 0 L 15 8 L 2 16 Z</Geometry>
     <Geometry x:Key="PausePlaybackGeometry">M 1 0 H 6 V 16 H 1 Z M 10 0 H 15 V 16 H 10 Z</Geometry>
+
+    <!-- Native vector geometry from Assets/ProjectEcho.svg stays sharp at every display scale. The dot is the recording mark. -->
+    <DrawingImage x:Key="BrandLogoImage"><DrawingImage.Drawing><DrawingGroup>
+      <GeometryDrawing Brush="Transparent"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,256,256"/></GeometryDrawing.Geometry></GeometryDrawing>
+      <GeometryDrawing Brush="#141413"><GeometryDrawing.Geometry><RectangleGeometry Rect="8,8,240,240" RadiusX="56" RadiusY="56"/></GeometryDrawing.Geometry></GeometryDrawing>
+      <GeometryDrawing Geometry="M64,110 V146 M96,79 V177 M128,99 V157"><GeometryDrawing.Pen><Pen Brush="#FAF9F5" Thickness="18" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+      <GeometryDrawing Geometry="M159,95 Q189,128 159,161 M183,73 Q233,128 183,183"><GeometryDrawing.Pen><Pen Brush="#D97757" Thickness="13" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+      <GeometryDrawing Brush="#FF3B30"><GeometryDrawing.Geometry><EllipseGeometry Center="192,48" RadiusX="13" RadiusY="13"/></GeometryDrawing.Geometry></GeometryDrawing>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
+    <Style TargetType="ToolTip">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontSize" Value="12"/>
+      <Setter Property="MaxWidth" Value="440"/><Setter Property="HasDropShadow" Value="False"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
+        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="9,6">
+          <ContentPresenter/>
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
 
     <Style x:Key="Icon" TargetType="Path">
       <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"/>
@@ -132,7 +152,7 @@
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Veil" Property="Opacity" Value="1"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Veil" Property="Opacity" Value="1"/><Setter TargetName="Root" Property="Opacity" Value="0.82"/></Trigger>
-        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+        <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:Ui.KeyboardMode" Value="True"/></MultiTrigger.Conditions><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></MultiTrigger>
         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.42"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -145,6 +165,7 @@
       <Setter Property="Padding" Value="12,0"/><Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="MinHeight" Value="28"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template" Value="{StaticResource ButtonChrome}"/>
     </Style>
     <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -249,7 +270,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
-      <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+      <Setter Property="ScrollViewer.CanContentScroll" Value="True"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
         <Grid x:Name="Root">
           <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Cursor="Hand">
@@ -273,7 +294,7 @@
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.5"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+          <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:Ui.KeyboardMode" Value="True"/></MultiTrigger.Conditions><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></MultiTrigger>
           <Trigger Property="SelectedIndex" Value="-1"><Setter TargetName="Placeholder" Property="Visibility" Value="Visible"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
@@ -291,16 +312,20 @@
 
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
         <Grid x:Name="Root" Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border x:Name="Box" Width="16" Height="16" CornerRadius="4.5" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
-            <Path x:Name="Mark" Data="M 3.5,8.2 L 6.6,11.2 L 12.5,4.6" Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
-          </Border>
+          <!-- The check mark is a sibling of the box, so no border or focus change can move or clip it. -->
+          <Grid Width="16" Height="16" VerticalAlignment="Center">
+            <Border x:Name="Box" CornerRadius="4.5" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1"/>
+            <Path x:Name="Mark" Data="M 4.2,8.3 L 7,11 L 11.8,5.2" Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Border x:Name="FocusRing" Margin="-3" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="7" Opacity="0.75" Visibility="Collapsed" IsHitTestVisible="False"/>
+          </Grid>
           <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentBrush}"/><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger>
+          <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:Ui.KeyboardMode" Value="True"/></MultiTrigger.Conditions><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></MultiTrigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
@@ -318,7 +343,7 @@
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}"/><Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+          <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:Ui.KeyboardMode" Value="True"/></MultiTrigger.Conditions><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></MultiTrigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
@@ -340,6 +365,7 @@
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="Padding" Value="10,0"/><Setter Property="Margin" Value="0,0,0,2"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
         <Border x:Name="RowChrome" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1.5" CornerRadius="8">
           <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
@@ -370,14 +396,14 @@
     <!-- Segmented control: a Selector drawn as a track with a white thumb on the selected segment. -->
     <Style x:Key="SegmentItem" TargetType="ListBoxItem">
       <Setter Property="Padding" Value="12,0"/><Setter Property="MinHeight" Value="24"/><Setter Property="Margin" Value="1,0"/>
-      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
         <Border x:Name="Seg" CornerRadius="6" Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
           <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsSelected" Value="True"><Setter TargetName="Seg" Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Seg" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+          <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:Ui.KeyboardMode" Value="True"/></MultiTrigger.Conditions><Setter TargetName="Seg" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></MultiTrigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -420,7 +446,7 @@
         <Border x:Name="TabChrome" Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" CornerRadius="6" Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}" Margin="1,0" Cursor="Hand"><ContentPresenter x:Name="TabHeader" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabChrome" Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TabChrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+          <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:Ui.KeyboardMode" Value="True"/></MultiTrigger.Conditions><Setter TargetName="TabChrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></MultiTrigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>

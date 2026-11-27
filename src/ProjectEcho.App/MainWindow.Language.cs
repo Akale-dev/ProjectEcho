@@ -2,7 +2,6 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 
 namespace ProjectEcho.App;
 
@@ -26,16 +25,13 @@ public partial class MainWindow
         return "zh-CN";
     }
 
-    private void Language_Click(object sender, RoutedEventArgs e)
+    private bool synchronizingLanguage;
+
+    private void InterfaceLanguage_Changed(object sender, SelectionChangedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = LanguageButton, Placement = PlacementMode.Top };
-        foreach (var (code, label) in new[] { ("zh-CN", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English") })
-        {
-            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = UiText.Language == code };
-            item.Click += (_, _) => ChangeLanguage(code, persist: true);
-            menu.Items.Add(item);
-        }
-        menu.IsOpen = true;
+        if (!initialized || synchronizingLanguage || InterfaceLanguageBox.SelectedItem is not ComboBoxItem { Tag: string code } ||
+            code == UiText.Language) return;
+        ChangeLanguage(code, persist: true);
     }
 
     internal void ChangeLanguage(string code, bool persist)
@@ -66,5 +62,16 @@ public partial class MainWindow
         catch (Exception ex) { SetStatus(UiText.T("语言已切换，但偏好未能保存：") + ex.Message); }
     }
 
-    private void UpdateLanguageLabel() => LanguageButton.Content = "EN/中";
+    // Language names are shown in their own language; the pop-up follows whatever language is active.
+    private void UpdateLanguageLabel()
+    {
+        if (InterfaceLanguageBox is null) return;
+        synchronizingLanguage = true;
+        try
+        {
+            InterfaceLanguageBox.SelectedItem = InterfaceLanguageBox.Items.Cast<ComboBoxItem>()
+                .FirstOrDefault(item => item.Tag as string == UiText.Language);
+        }
+        finally { synchronizingLanguage = false; }
+    }
 }

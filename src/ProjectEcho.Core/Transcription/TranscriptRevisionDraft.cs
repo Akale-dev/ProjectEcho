@@ -22,6 +22,12 @@ public sealed class TranscriptRevisionDraft(TranscriptRevision parent)
         else edits[segment.SegmentId] = input;
     }
 
+    /// <summary>True while this segment holds an unsaved edit, whether or not that edit is valid.</summary>
+    public bool IsEdited(TranscriptSegment segment) => edits.ContainsKey(segment.SegmentId);
+
+    /// <summary>Drops the unsaved edit of one segment. The parent revision and other edits are untouched.</summary>
+    public bool Revert(TranscriptSegment segment) => edits.Remove(segment.SegmentId);
+
     public bool TryGetSegment(TranscriptSegment segment, out TranscriptSegment updated, out string? error)
         => TryApply(segment, InputFor(segment), out updated, out error);
 

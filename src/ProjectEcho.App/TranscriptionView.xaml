@@ -113,7 +113,12 @@
        </Border>
        <Border Grid.Column="1" Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,1,0,0" Padding="16,14">
         <DockPanel x:Name="ReviewEditorPanel" LastChildFill="True">
-         <TextBlock Text="{DynamicResource LocF87DC80BB09A5A26}" DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+         <DockPanel DockPanel.Dock="Top" LastChildFill="True" Margin="0,-4,-6,6">
+          <Button x:Name="RevertSegmentButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" IsEnabled="False" MinHeight="26" VerticalAlignment="Center" ToolTip="{DynamicResource LocD0F347F71263DF9D}" AutomationProperties.Name="{DynamicResource LocB5A929DAE5BA9E62}">
+           <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconUndo}" Style="{StaticResource Icon}" Width="13" Height="13" Margin="0,0,5,0"/><TextBlock Text="{DynamicResource LocB5A929DAE5BA9E62}"/></StackPanel>
+          </Button>
+          <TextBlock Text="{DynamicResource LocF87DC80BB09A5A26}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+         </DockPanel>
          <Grid x:Name="SubtitleEditorGrid" DockPanel.Dock="Top">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <StackPanel HorizontalAlignment="Left"><TextBlock x:Name="StartTimestampLabel" Style="{StaticResource FieldLabel}"/><local:FixedTimestampEditor x:Name="StartTimestampBox" HorizontalAlignment="Left"/></StackPanel>

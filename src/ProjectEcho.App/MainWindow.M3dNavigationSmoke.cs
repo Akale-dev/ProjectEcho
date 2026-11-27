@@ -93,9 +93,8 @@ public partial class MainWindow
                 firstItem = (ListBoxItem)RecoveryBox.ItemContainerGenerator.ContainerFromItem(firstEntry);
                 recognition = M3dVisualChildren<Button>(firstItem).Single(button => button.Name == "RecognitionMeetingButton");
                 string expected = language switch { "en" => "Transcribing…", "zh-Hant" => "識別中…", _ => "识别中…" };
-                if (!Equals(recognition.Content, expected) || LanguageButton.BorderThickness.Left != 1 ||
-                    LanguageButton.ActualWidth >= 120 || !Equals(LanguageButton.Content, "EN/中"))
-                    throw new InvalidDataException("Recognition language or compact bordered language button differs.");
+                if (!Equals(recognition.Content, expected) || !(InterfaceLanguageBox.Items.Count == 3 && InterfaceLanguageBox.SelectedItem is ComboBoxItem { Tag: string shownLanguage } && shownLanguage == UiText.Language))
+                    throw new InvalidDataException("Recognition language or the language pop-up differs.");
                 SaveLayoutImage(evidence, "m3d-recognition-" + language + ".png", 1, images);
             }
             // State-only normal-recording navigation; no Host, audio clients or media are opened.

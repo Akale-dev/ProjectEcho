@@ -20,6 +20,7 @@ public partial class MainWindow
             "Visual shots require the no-capture constructor.");
         dataRoot = Path.Combine(evidence, "synthetic-data"); Directory.CreateDirectory(dataRoot); DataRootText.Text = dataRoot;
         var images = new List<string>();
+        bool checkBoxHadKeyboardFocus = false;
         var view = transcriptionView!;
         static ProcessIdentity Identity(int pid, string name) => new(pid, 1, @"C:\Synthetic\" + name + ".exe", name);
         var sources = new[]
@@ -82,6 +83,10 @@ public partial class MainWindow
             // Library pages on a synthetic meeting while the display-only recording state is still shown.
             string directory = Path.Combine(RecordingsRoot, "synthetic-visual-meeting");
             WriteCloseFixture(directory);
+            // A title longer than the list and the header can show, plus notes, exercise wrapping, trimming and the notes field.
+            const string longTitle = "2026 年第四季度华东区重点客户需求梳理与交付排期联合评审会（含供应链专题与验收安排）";
+            const string notes = "参会：产品、研发、测试、财务。\n结论：验收窗口定在周三到周五；报表导出格式待财务确认。";
+            File.WriteAllText(Path.Combine(directory, "filing.json"), JsonSerializer.Serialize(new { title = longTitle, project = "项目 A", notes }));
             await Task.Run(() => M2ExportService.RenderMeeting(directory, encoder: null), token);
             var cues = new[]
             {
@@ -104,7 +109,7 @@ public partial class MainWindow
             state = SessionState.Idle; microphoneEnabled = false; fixedMicrophoneName = null; elapsedUs = 0; UpdateControls();
             var rows = new[]
             {
-                new RecordingDirectory(directory, "项目周会", DateTimeOffset.Now.AddHours(-3), false, "项目 A", 4_360_000),
+                new RecordingDirectory(directory, longTitle, DateTimeOffset.Now.AddHours(-3), false, "项目 A", 4_360_000),
                 new RecordingDirectory(Path.Combine(RecordingsRoot, "synthetic-row-2"), "客户访谈：需求梳理", DateTimeOffset.Now.AddHours(-5), false, "客户", 3_738_000),
                 new RecordingDirectory(Path.Combine(RecordingsRoot, "synthetic-row-3"), "季度复盘会", DateTimeOffset.Now.AddDays(-1), false, "管理", 3_483_000),
                 new RecordingDirectory(Path.Combine(RecordingsRoot, "synthetic-row-4"), "2026-11-23 14-00-05", DateTimeOffset.Now.AddDays(-2), false, "未分类", 1_907_000),
@@ -120,6 +125,19 @@ public partial class MainWindow
             NavigateTo(3); view.WorkspaceTabs.SelectedIndex = 1; await transcriptWork.WaitAsync(token);
             await LoadTranscriptVersionsAsync(revision.RevisionId);
             view.SegmentsBox.SelectedIndex = 3; await RenderAsync(); Save("06-review-light.png");
+            Need(SelectedMeetingText.Text.StartsWith(longTitle, StringComparison.Ordinal) && SelectedMeetingText.ActualWidth > 0 &&
+                SelectedMeetingText.TranslatePoint(new Point(SelectedMeetingText.ActualWidth, 0), MeetingHeaderBar).X <= MeetingNavBox.TranslatePoint(new Point(), MeetingHeaderBar).X,
+                "A long meeting title is missing from the header or runs under the page switch.");
+
+            // Undo for the selected subtitle: an unsaved edit enables it, using it restores the saved text and times.
+            string savedText = view.EditBox.Text, savedStart = view.StartTimestampBox.Text;
+            Need(!view.RevertSegmentButton.IsEnabled, "Undo is enabled although the selected subtitle has no unsaved edit.");
+            view.EditBox.Text = savedText + "（临时修改）"; await RenderAsync();
+            Need(view.RevertSegmentButton.IsEnabled && CurrentTranscriptDraft?.ChangedSegmentCount == 1, "An unsaved subtitle edit did not enable undo.");
+            Save("20-review-edited-light.png");
+            RevertSelectedTranscriptSegment(); await RenderAsync();
+            Need(view.EditBox.Text == savedText && view.StartTimestampBox.Text == savedStart && !view.RevertSegmentButton.IsEnabled &&
+                CurrentTranscriptDraft?.HasChanges == false, "Undo did not restore the saved subtitle or left a draft behind.");
             Width = MinWidth; Height = MinHeight; await RenderAsync(); Save("07-review-minimum.png");
             Width = 1280; Height = 720;
             useDarkTheme = true; ApplyVisualTheme(); await RenderAsync(); Save("08-review-dark.png");
@@ -129,6 +147,8 @@ public partial class MainWindow
             SplitExportBox.IsChecked = true; await RenderAsync(); Save("11-export-split-light.png");
             SplitExportBox.IsChecked = false;
             NavigateTo(1); await RenderAsync(); Save("12-info-log-light.png");
+            Need(FiledTitleBox.Text == longTitle && FiledNotesBox.Text == notes && FiledNotesBox.IsVisible &&
+                FiledTitleBox.ActualWidth > FiledProjectBox.ActualWidth * 1.5, "The title does not own a full row, or the saved notes were not shown.");
             NavigateTo(5); await RenderAsync(); Save("13-replay-list-light.png");
             NavigateTo(4); await RenderAsync(); Save("14-settings-light.png");
             useDarkTheme = true; ApplyVisualTheme(); await RenderAsync(); Save("15-settings-dark.png");
@@ -140,7 +160,53 @@ public partial class MainWindow
             Need(SessionStatePill.IsVisible && RecordingLine.IsVisible && !PlaybackButton.IsEnabled,
                 "The recording capsule is missing on the library page, or playback is enabled while recording.");
             Need(host is null && player.Source is null && !transcriptBusy, "Visual shots started capture, playback or inference.");
+
+            // Going to the recording page closes the open meeting; coming back without recording reopens it on the same page.
+            state = SessionState.Idle; elapsedUs = 0; UpdateControls();
+            NavigateTo(2); int pageBefore = MeetingTabs.SelectedIndex;
+            Navigate_Click(RecordNavigationButton, new RoutedEventArgs());
+            Need(selectedMeetingDirectory is null && MainTabs.SelectedIndex == 0, "The recording page kept a saved meeting open.");
+            LibraryNavigation_Click(LibraryNavigationButton, new RoutedEventArgs());
+            await savedMixWork.WaitAsync(token); await replayLoadWork.WaitAsync(token); await RenderAsync();
+            Need(string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase) && MainTabs.SelectedIndex == 1 &&
+                MeetingTabs.SelectedIndex == pageBefore && !MeetingEmptyState.IsVisible && ReferenceEquals((RecoveryBox.SelectedItem as RecordingDirectory)?.Path, rows[0].Path),
+                "Returning to the library did not reopen the meeting that was open before the recording page.");
+
+            // Notes are saved with the title into filing.json and read back; title and project are unchanged.
+            NavigateTo(1); FiledNotesBox.Text = notes + "\n补充：周四复核。  ";
+            Need(FileMeetingButton.IsEnabled, "Meeting information cannot be saved for the selected idle meeting.");
+            FileMeeting_Click(FileMeetingButton, new RoutedEventArgs());
+            var filed = ReadFiling(directory);
+            Need(filed.Title == longTitle && filed.Project == "项目 A" && filed.Notes == notes + "\n补充：周四复核。" && FiledNotesBox.Text == filed.Notes,
+                "Saving meeting information lost the notes or changed the title: " + RecoveryStatus.Text);
+
+            // Check box: clicking it must not leave a focus look behind; only keyboard navigation shows the ring.
+            NavigateTo(0); AutoStopCheckBox.IsChecked = true; Ui.SetKeyboardMode(this, false); await RenderAsync();
+            var mark = (FrameworkElement)AutoStopCheckBox.Template.FindName("Mark", AutoStopCheckBox);
+            var ring = (FrameworkElement)AutoStopCheckBox.Template.FindName("FocusRing", AutoStopCheckBox);
+            Rect MarkBounds() => mark.TransformToAncestor(AutoStopCheckBox).TransformBounds(new Rect(mark.RenderSize));
+            Rect markBefore = MarkBounds();
+            Activate(); AutoStopCheckBox.Focus(); System.Windows.Input.Keyboard.Focus(AutoStopCheckBox);
+            await RenderAsync(); Save("21-record-checkbox-after-click-light.png");
+            checkBoxHadKeyboardFocus = AutoStopCheckBox.IsKeyboardFocused;
+            Need(mark.IsVisible && MarkBounds() == markBefore && !ring.IsVisible, "Focusing the check box by mouse moved its mark or drew a focus ring.");
+            Ui.SetKeyboardMode(this, true); await RenderAsync(); Save("22-record-checkbox-keyboard-focus-light.png");
+            Need(MarkBounds() == markBefore && ring.IsVisible == AutoStopCheckBox.IsKeyboardFocused, "Keyboard focus moved the check mark or its ring does not follow keyboard focus.");
+            Ui.SetKeyboardMode(this, false); AutoStopCheckBox.IsChecked = false;
+
+            // Alerts in the app's own style; previews only, nothing is deleted or closed.
+            await SaveDialogAsync("23-dialog-delete-light.png", AppDialog.Preview(this, UiText.F($"删除会议“{"项目周会"}”？\n").TrimEnd('\n').Split('\n')[0],
+                "会议、录音与转写将移到数据目录内的 DeletedMeetings，可从该目录恢复。", UiText.T("删除"), UiText.T("取消"), destructive: true));
+            await SaveDialogAsync("24-dialog-notice-light.png", AppDialog.Preview(this, UiText.T("当前字幕版本没有发现时间戳错误。"), null, UiText.T("好"), null, destructive: false));
+            useDarkTheme = true; ApplyVisualTheme();
+            await SaveDialogAsync("25-dialog-unsaved-dark.png", AppDialog.Preview(this, UiText.F($"还有 {2} 个字幕版本的修改未保存"), UiText.T("关闭后这些修改会丢失。"),
+                UiText.T("放弃并关闭"), UiText.T("返回"), destructive: true));
+            useDarkTheme = false; ApplyVisualTheme();
+            ChangeLanguage("en", persist: false); NavigateTo(4); await RenderAsync(); Save("26-settings-english-light.png");
+            Need(InterfaceLanguageBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: "en" }, "The language pop-up does not follow the active language.");
+            ChangeLanguage("zh-CN", persist: false);
             return new { Status = "PASS", Images = images, CaptureStarted = false, MicrophoneCollected = false, PlaybackStarted = false,
+                CheckBoxHadKeyboardFocus = checkBoxHadKeyboardFocus, SubtitleUndoRestoresSavedCue = true, ReturnsToMeetingAfterRecordingPage = true, NotesSavedInFiling = true,
                 Source = "SYNTHETIC SOURCES / SYNTHETIC TWO-SECOND MEETING / DISPLAY-ONLY RECORDING STATE" };
         }
         finally
@@ -150,6 +216,25 @@ public partial class MainWindow
         }
 
         void Save(string name) => SaveLayoutImage(evidence, name, 1, images);
+        async Task SaveDialogAsync(string name, Window dialog)
+        {
+            try
+            {
+                dialog.Show(); await RenderAsync();
+                var surface = (System.Windows.Controls.Grid)dialog.Content;
+                surface.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "ToolbarLineBrush"); // stands in for the window behind
+                surface.UpdateLayout(); await RenderAsync();
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(surface.ActualWidth), (int)Math.Ceiling(surface.ActualHeight),
+                    96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                string path = Path.Combine(evidence, name);
+                using (var output = File.Create(path)) encoder.Save(output);
+                images.Add(path);
+            }
+            finally { dialog.Close(); }
+        }
         async Task RenderAsync()
         {
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);

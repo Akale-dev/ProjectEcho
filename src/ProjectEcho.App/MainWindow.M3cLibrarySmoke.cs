@@ -61,15 +61,16 @@ public partial class MainWindow
             ChangeLanguage(language, persist: false);
             NavigateTo(4); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
             // Navigation is in the toolbar and the language control on this settings page; both stay reachable at minimum size.
-            foreach (var navigationButton in new[] { RecordNavigationButton, LibraryNavigationButton, SettingsNavigationButton, LanguageButton })
+            foreach (var navigationButton in new FrameworkElement[] { RecordNavigationButton, LibraryNavigationButton, SettingsNavigationButton, InterfaceLanguageBox })
             {
                 Point origin = navigationButton.TranslatePoint(new Point(), this);
                 if (!navigationButton.IsVisible || FindContent(navigationButton) is null || origin.X < 0 ||
                     origin.X + navigationButton.ActualWidth > ActualWidth + 1)
                     throw new InvalidDataException("Navigation or language control is not reachable from the settings page: " + navigationButton.Name);
             }
-            if (!Equals(LanguageButton.Content, "EN/中"))
-                throw new InvalidDataException("The invariant language label changed.");
+            // The language control is a pop-up button listing the three languages; it shows the active one.
+            if (!(InterfaceLanguageBox.Items.Count == 3 && InterfaceLanguageBox.SelectedItem is ComboBoxItem { Tag: string shownLanguage } && shownLanguage == UiText.Language))
+                throw new InvalidDataException("The language pop-up does not show the active language.");
             string expected = language switch { "en" => "Open data folder", "zh-Hant" => "打開數據目錄", _ => "打开数据目录" };
             if (!Equals(OpenDataRootButton.Content, expected))
                 throw new InvalidDataException($"Static UI resource did not change: {language} / {OpenDataRootButton.Content}");

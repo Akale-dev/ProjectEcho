@@ -9,6 +9,25 @@ internal static class M3jTranscriptDraftTests
         run("T38-SYNTH M3J invalid timestamp input survives draft navigation and rejects all-or-nothing save", () => Validation(root));
         run("T38-SYNTH M3J untimed cues gain explicit times without fabricated verification", () => Untimed(root));
         run("T38/T50-SYNTH M3J timing edits preserve provenance and reject changed metadata", () => Provenance(root));
+        run("T38-SYNTH M3.1 reverting one cue drops only its unsaved edit, valid or invalid", () => Revert(root));
+    }
+
+    private static void Revert(string root)
+    {
+        var (directory, parent) = Fixture(root, "revert");
+        var draft = new TranscriptRevisionDraft(parent);
+        var a = parent.Segments[0]; var b = parent.Segments[1];
+        M3TranscriptTests.Need(!draft.IsEdited(a) && !draft.Revert(a), "未修改的字幕被当作有草稿。");
+        draft.Set(a, "第一句改", "00:00:", "00:00:02.456");
+        draft.Set(b, "第二句改", "00:00:03.789", "00:00:04.987");
+        M3TranscriptTests.Need(draft.IsEdited(a) && draft.IsEdited(b) && draft.ChangedSegmentCount == 2, "草稿未记录两段修改。");
+        M3TranscriptTests.Need(draft.Revert(a) && !draft.IsEdited(a) && draft.IsEdited(b) && draft.ChangedSegmentCount == 1,
+            "撤销一段影响了其他段，或没有清除本段草稿。");
+        var input = draft.InputFor(a);
+        M3TranscriptTests.Need(input.Text == a.Text && input.Start == "00:00:01.123" && input.End == "00:00:02.456" &&
+            draft.TryGetSegment(a, out var restored, out _) && restored == a, "撤销后没有回到已保存的文字和时间。");
+        M3TranscriptTests.Need(draft.BuildSegments()[1].Text == "第二句改" && TranscriptService.ListRevisions(directory).Count == 1,
+            "撤销丢失了其他段的修改，或写入了新版本。");
     }
 
     private static (string Directory, TranscriptRevision Revision) Fixture(string root, string name)

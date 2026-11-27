@@ -16,7 +16,7 @@ public partial class MainWindow
         if (WindowCloseRequested || MainTabs.SelectedIndex != 1 || MeetingTabs.SelectedIndex != 3 ||
             transcriptionView?.WorkspaceTabs.SelectedIndex != 1) return;
         if (reviewErrorForSmoke is { } report) report(message);
-        else if (!isolatedTestWindow) MessageBox.Show(this, message, UiText.T("字幕操作未完成"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        else if (!isolatedTestWindow) AppDialog.Inform(this, UiText.T("字幕操作未完成"), message);
     }
     // Only the synthetic WPF harness supplies this; production always shows the dialog.
     private Func<int, bool>? confirmDiscardTranscriptDraftsForSmoke;
@@ -47,6 +47,20 @@ public partial class MainWindow
         if (loadingTranscriptEditor || visibleSegment is null) return;
         RememberTranscriptDraft();
         visibleSegment.RefreshDraftLabel();
+        UpdateTranscriptionControls();
+    }
+
+    // Puts the selected subtitle back to the saved revision. Unsaved edits of other subtitles are kept.
+    private void RevertSelectedTranscriptSegment()
+    {
+        if (transcriptionView is not { } view || visibleSegment is not { } row || transcriptBusy) return;
+        var draft = DraftFor(row.Directory, row.Revision);
+        draft.Revert(row.Segment);
+        var saved = draft.InputFor(row.Segment);
+        loadingTranscriptEditor = true;
+        try { view.EditBox.Text = saved.Text; view.StartTimestampBox.Text = saved.Start; view.EndTimestampBox.Text = saved.End; }
+        finally { loadingTranscriptEditor = false; }
+        row.RefreshDraftLabel();
         UpdateTranscriptionControls();
     }
 
@@ -108,8 +122,7 @@ public partial class MainWindow
         int count = transcriptDrafts.Values.Count(draft => draft.HasChanges);
         if (count == 0) return true;
         if (confirmDiscardTranscriptDraftsForSmoke is { } confirm) return confirm(count);
-        return MessageBox.Show(this,
-            UiText.F($"还有 {count} 个字幕版本的修改未保存。是否放弃这些修改并关闭？\n选择“否”返回，点击“保存修订”后再关闭。"),
-            UiText.T("字幕修改尚未保存"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        return AppDialog.Confirm(this, UiText.F($"还有 {count} 个字幕版本的修改未保存"), UiText.T("关闭后这些修改会丢失。"),
+            UiText.T("放弃并关闭"), UiText.T("返回"), destructive: true);
     }
 }

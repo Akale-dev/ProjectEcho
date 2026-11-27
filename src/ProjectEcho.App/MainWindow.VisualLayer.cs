@@ -9,6 +9,9 @@ namespace ProjectEcho.App;
 // fields the existing handlers already read, and navigates; it starts no capture, playback or export.
 public partial class MainWindow
 {
+    // Version naming from M3.1 on: milestone.revision. The same text is the toolbar label and the log stamp.
+    internal const string VersionLabel = "Ver. M3.1 Lite";
+
     // Export limits that keep any supported recording in one file (the exporter caps at 64 GiB / 24 h).
     private const string UnsplitBytes = "68719476736", UnsplitSeconds = "86400";
 
@@ -91,6 +94,22 @@ public partial class MainWindow
         if (!empty) return;
         bool none = libraryRead && !LibraryFilterActive && RecoveryBox.Items.Count == 0 && LibrarySearchBox.Text.Trim().Length == 0;
         MeetingEmptyTitle.Text = UiText.T(none ? "还没有会议" : "选择一场会议");
+    }
+
+    // A tooltip that repeats a text is only worth showing when that text is cut off on screen.
+    private void FullTextTip_Opening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is not TextBlock text || text.ActualWidth <= 0) return;
+        bool wraps = text.TextWrapping != TextWrapping.NoWrap;
+        var probe = new TextBlock
+        {
+            Text = text.Text, FontFamily = text.FontFamily, FontSize = text.FontSize, FontWeight = text.FontWeight,
+            FontStyle = text.FontStyle, FontStretch = text.FontStretch, TextWrapping = text.TextWrapping,
+            LineHeight = text.LineHeight, LineStackingStrategy = text.LineStackingStrategy
+        };
+        probe.Measure(new Size(wraps ? text.ActualWidth : double.PositiveInfinity, double.PositiveInfinity));
+        bool cut = wraps ? probe.DesiredSize.Height > text.ActualHeight + 0.5 : probe.DesiredSize.Width > text.ActualWidth + 0.5;
+        if (!cut) e.Handled = true;
     }
 
     private void OpenProcessedMeeting_Click(object sender, RoutedEventArgs e)
