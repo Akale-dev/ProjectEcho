@@ -78,6 +78,8 @@ public partial class MainWindow
             Need(attempt.RootElement.GetProperty("status").GetString() == "Failed" && attempt.RootElement.GetProperty("exitCode").GetInt32() == 7,
                 "The valid synthetic CLI did not produce its expected controlled failure and audit record.");
         Stage("controlled_cli_failure_saved");
+        Need(!Directory.EnumerateFileSystemEntries(Path.Combine(first, "transcripts", "asr-inputs")).Any(),
+            "The failed ASR attempt retained its temporary 16 kHz input.");
         Need(MeetingWhisperSettingsStore.LoadExisting(first, AppContext.BaseDirectory)?.Configuration?.Threads == 5, "Failed recognition lost last-used configuration.");
         view.ThreadsBox.Text = "7"; view.InitialPromptBox.Text = "A cancelled prompt";
         await RunBoundedTranscriptAsync(async () => { transcriptCancellation!.Cancel(); await RunWhisperAsync(); });

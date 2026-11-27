@@ -67,7 +67,20 @@ public static class AsrAudioPreparation
         {
             M2FileSafety.DeleteGenerated(folder, partial);
             M2FileSafety.DeleteGenerated(folder, path);
+            Directory.Delete(folder);
             throw;
         }
+    }
+
+    public static void Release(string destinationRoot, AsrAudioInput input)
+    {
+        string root = M2FileSafety.FullPath(destinationRoot), path = M2FileSafety.FullPath(input.Path);
+        string folder = Path.GetDirectoryName(path)!, name = Path.GetFileName(folder);
+        if (!string.Equals(Path.GetDirectoryName(folder), root, StringComparison.OrdinalIgnoreCase) ||
+            !name.StartsWith("input-", StringComparison.Ordinal) || !Guid.TryParseExact(name[6..], "N", out _) ||
+            Path.GetFileName(path) != "audio-16k.wav")
+            throw new InvalidDataException("识别临时副本路径无效。");
+        M2FileSafety.DeleteGenerated(folder, path);
+        if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
     }
 }

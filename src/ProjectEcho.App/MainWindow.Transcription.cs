@@ -816,12 +816,13 @@ public partial class MainWindow
         var view = transcriptionView!; var token = transcriptCancellation!.Token;
         SetRecognitionMeeting(meeting.Directory);
         UpdateTranscriptionControls();
+        string inputRoot = Path.Combine(meeting.Directory, "transcripts", "asr-inputs");
+        AsrAudioInput? audio = null;
         try
         {
             using var display = CreateRecognitionDisplay(meeting.Directory, token);
             view.StatusText.Text = UiText.T("正在校验混音并准备 16 kHz 会后识别副本…");
-            var audio = await Task.Run(() => AsrAudioPreparation.Prepare(mix.WavePath, mix.WaveSha256,
-                Path.Combine(meeting.Directory, "transcripts", "asr-inputs"), token), token);
+            audio = await Task.Run(() => AsrAudioPreparation.Prepare(mix.WavePath, mix.WaveSha256, inputRoot, token), token);
             if (string.Equals(selectedMeetingDirectory, meeting.Directory, StringComparison.OrdinalIgnoreCase))
                 view.StatusText.Text = UiText.T("本地识别正在运行；可取消，也可开始下一场录音。");
             // Progress<T> marshals engine callbacks to this UI thread. The display also
@@ -841,6 +842,10 @@ public partial class MainWindow
             if (string.Equals(selectedMeetingDirectory, meeting.Directory, StringComparison.OrdinalIgnoreCase) && !WindowCloseRequested)
                 view.StatusText.Text = UiText.F($"{meeting.Id} · {result.Status} · {result.ElapsedMilliseconds / 1000d:F1} 秒\n{UiText.T(result.Message)}");
         }
-        finally { SetRecognitionMeeting(null); }
+        finally
+        {
+            try { if (audio is not null) AsrAudioPreparation.Release(inputRoot, audio); }
+            finally { SetRecognitionMeeting(null); }
+        }
     }
 }
