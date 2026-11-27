@@ -77,6 +77,8 @@ public partial class MainWindow : Window
         if (refreshLibraryOnLoad ?? enumerateSourcesOnLoad)
             Loaded += (_, _) => { if (!libraryRead && startupLibraryWork.IsCompleted) startupLibraryWork = RefreshStartupLibraryAsync(); };
         if (enumerateSourcesOnLoad) Loaded += async (_, _) => await RefreshSourcesAsync();
+        if (enumerateSourcesOnLoad) Activated += RefreshSourcesQuietly;
+        interpolateRecordingClock = enumerateSourcesOnLoad;
     }
 
     private static string FindProjectRoot()
@@ -102,9 +104,9 @@ public partial class MainWindow : Window
         UpdateControls();
         try
         {
-            snapshot = await Task.Run(SourceDiscovery.Enumerate);
-            SourceBox.ItemsSource = snapshot.ProcessSources;
-            SourceBox.DisplayMemberPath = "DisplayName";
+            (snapshot, runningApplications) = await Task.Run(() => (SourceDiscovery.Enumerate(), ReadApplications()));
+            applicationsReadAt = sourcesRefreshedAt = Environment.TickCount64;
+            ShowSources(MergeSources(snapshot.ProcessSources, runningApplications), keepSelection: false);
             SourceBox.SelectedIndex = -1;
             EndpointBox.ItemsSource = snapshot.RenderDevices;
             EndpointBox.DisplayMemberPath = "Name";
@@ -136,7 +138,7 @@ public partial class MainWindow : Window
 
     private void Selection_Changed(object sender, RoutedEventArgs e)
     {
-        if (!initialized) return;
+        if (!initialized || (mergingSources && ReferenceEquals(sender, SourceBox))) return;
         if (ReferenceEquals(sender, MicBox) && SessionRules.CanStart(state)) SetMicrophoneRequested(false);
         UpdateControls();
     }
@@ -174,6 +176,7 @@ public partial class MainWindow : Window
         UpdateTranscriptionControls();
         UpdateReplayControls();
         SourceBox.IsEnabled = selectionEditable && ModeBox.SelectedIndex == 0;
+        if (!SourceBox.IsEnabled && SourceAppsPopup.IsOpen) SourceAppsPopup.IsOpen = false;
         EndpointBox.IsEnabled = selectionEditable && ModeBox.SelectedIndex == 1;
         MicBox.IsEnabled = selectionEditable || (canControl && state == SessionState.Recording && fixedMicrophoneId is null);
         var scope = ModeBox.SelectedIndex == 0
@@ -190,7 +193,6 @@ public partial class MainWindow : Window
             : microphoneEnabled ? UiText.T("开启，与会议软件静音独立") : UiText.T("关闭，不采集");
         ScopeText.Text = scope + UiText.F($"\n独立 mic：{micDescription}") +
             (!editable && fixedMicrophoneName is not null ? UiText.F($"；固定设备：{fixedMicrophoneName}") : "");
-        SessionStateText.Text = StateDescription() + (elapsedUs > 0 ? $" · {FormatElapsed(elapsedUs)}" : "");
         UpdateRecorderPanel();
         UpdateMeetingEmptyState();
         UpdateRecordingIndicator();
@@ -198,13 +200,13 @@ public partial class MainWindow : Window
     }
 
     private string StateDescription() => state == SessionState.Stopping ? UiText.T("正在停止并保存")
-        : starting ? UiText.T("正在启动（等待采集确认）")
-        : pendingControl == "pause" ? UiText.T("正在暂停（等待采集边界确认）")
-        : pendingControl == "resume" ? UiText.T("正在恢复（等待采集确认）")
+        : starting ? UiText.T("正在启动…")
+        : pendingControl == "pause" ? UiText.T("正在暂停…")
+        : pendingControl == "resume" ? UiText.T("正在恢复…")
         : state switch
         {
             SessionState.Recording => isTrial ? UiText.T("正在进行 10 秒试录") : UiText.T("正在录音"),
-            SessionState.Paused => UiText.T("已暂停 · 计时停止，两路均不采集"),
+            SessionState.Paused => UiText.T("已暂停"),
             SessionState.Saved => UiText.T("原轨已保存"),
             SessionState.SavedIncomplete => UiText.T("原件已保留 · 完整性有警告"),
             SessionState.Faulted or SessionState.StoppedWithError => UiText.T("录音异常 · 保存状态请查看详情"),
@@ -362,9 +364,9 @@ public partial class MainWindow : Window
                 {
                     elapsedUs = Math.Max(elapsedUs, health.ElapsedUs);
                     SetLevelMeterTargets(health.RemotePeak, microphoneEnabled && health.MicrophoneEnabled ? health.MicPeak : 0);
-                    RemoteHealth.Text = UiText.F($"{health.RemoteStatus} · {health.RemoteFrames:N0} 帧");
-                    if (!microphoneEnabled) MicHealth.Text = UiText.T("关闭 · 不采集");
-                    else if (health.MicrophoneEnabled) MicHealth.Text = UiText.F($"{health.MicStatus} · {health.MicFrames:N0} 帧");
+                    RemoteHealth.Text = UiText.F($"{MeterStatus(health.RemoteStatus)} · {health.RemoteFrames:N0} 帧");
+                    if (!microphoneEnabled) MicHealth.Text = UiText.T("已关闭");
+                    else if (health.MicrophoneEnabled) MicHealth.Text = UiText.F($"{MeterStatus(health.MicStatus)} · {health.MicFrames:N0} 帧");
                 }
                 else if (clockPaused) ShowPausedCaptureHealth();
                 ConnectionText.Text = UiText.T("捕获连接：CaptureHost 健康回报已收到");
@@ -404,7 +406,7 @@ public partial class MainWindow : Window
                     elapsedUs = ack.EffectiveSessionUs;
                 }
                 else elapsedUs = Math.Max(elapsedUs, ack.EffectiveSessionUs);
-                if (!ack.MicrophoneEnabled) { ResetLevelMeterDisplay(microphoneOnly: true); MicHealth.Text = UiText.T("关闭 · 不采集"); }
+                if (!ack.MicrophoneEnabled) { ResetLevelMeterDisplay(microphoneOnly: true); MicHealth.Text = UiText.T("已关闭"); }
                 SetStatus((systemPause ? UiText.T("检测到系统/调度时间缺口；CaptureHost 已确认暂停，两路均已停采。可明确恢复录音，或停止并保存。") :
                     ack.Message ?? UiText.F($"已确认{ControlDescription(ack.Operation)}")) +
                     UiText.F($" 生效时间 {FormatElapsed(ack.EffectiveSessionUs)}。"));
@@ -427,7 +429,7 @@ public partial class MainWindow : Window
                 }
                 SetLevelMeterTargets(levels.RemotePeak, !microphoneEnabled ? 0 : levels.MicrophonePeak);
                 RemoteHealth.Text = levels.RemoteFrames == 0 ? UiText.T("尚未收到音频包") : UiText.F($"{levels.RemoteFrames:N0} 帧 · 峰值 {levels.RemotePeak:F3}");
-                MicHealth.Text = microphoneEnabled ? UiText.F($"{levels.MicrophoneFrames:N0} 帧 · 峰值 {levels.MicrophonePeak:F3}") : UiText.T("关闭 · 不采集");
+                MicHealth.Text = microphoneEnabled ? UiText.F($"{levels.MicrophoneFrames:N0} 帧 · 峰值 {levels.MicrophonePeak:F3}") : UiText.T("已关闭");
                 if (!string.IsNullOrEmpty(levels.Status)) SetStatus(levels.Status);
                 break;
             case "finalizing":
@@ -568,8 +570,8 @@ public partial class MainWindow : Window
     private void ShowPausedCaptureHealth()
     {
         ResetLevelMeterDisplay();
-        RemoteHealth.Text = UiText.T("暂停 · 不采集");
-        MicHealth.Text = microphoneEnabled ? UiText.T("暂停 · 不采集，恢复后开启") : UiText.T("关闭 · 不采集");
+        RemoteHealth.Text = UiText.T("已暂停");
+        MicHealth.Text = microphoneEnabled ? UiText.T("已暂停") : UiText.T("已关闭");
     }
 
     private void SetMicrophoneRequested(bool enabled)
@@ -623,19 +625,18 @@ public partial class MainWindow : Window
         // Pending off retains the last acknowledged on icon; no premature privacy claim.
         MicOffMark.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         MicIconBody.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        string status = microphonePreviewStopping || (editable && !microphoneRequested && microphonePreviewActive) ? UiText.T("正在关闭，等待采集边界确认")
-            : editable && microphoneRequested && levelPreviewNativeEnabled && !microphonePreviewActive ? UiText.T("正在开启声音预览…")
-            : pendingControl == "mic_off" ? UiText.T("正在关闭，等待采集边界确认")
-            : pendingControl == "mic_on" ? UiText.T("正在开启，等待采集确认")
-            : starting && enabled ? UiText.T("正在启动，等待采集确认")
-            : state == SessionState.Stopping ? UiText.T("正在停止并保存，尚未确认停采")
-            : state == SessionState.Paused ? enabled ? UiText.T("暂停，不采集；恢复录音后开启") : UiText.T("关闭，不采集")
-            : editable && enabled ? UiText.T("已开启 · 声音预览，不保存")
-            : enabled ? UiText.T("开启，与会议软件静音独立") : UiText.T("关闭，不采集");
+        string status = microphonePreviewStopping || (editable && !microphoneRequested && microphonePreviewActive) ? UiText.T("正在关闭…")
+            : editable && microphoneRequested && levelPreviewNativeEnabled && !microphonePreviewActive ? UiText.T("正在开启…")
+            : pendingControl == "mic_off" ? UiText.T("正在关闭…")
+            : pendingControl == "mic_on" ? UiText.T("正在开启…")
+            : starting && enabled ? UiText.T("正在启动…")
+            : state == SessionState.Stopping ? UiText.T("正在停止并保存")
+            : state == SessionState.Paused ? enabled ? UiText.T("已暂停") : UiText.T("已关闭")
+            : enabled ? UiText.T("已开启") : UiText.T("已关闭");
         MicCaptionText.Text = UiText.T("本机Mic录音");
         MicStateText.Text = status;
         string action = enabled ? UiText.T("关闭麦克风") : UiText.T("开启麦克风");
-        MicControlButton.ToolTip = action + " · " + status;
+        MicControlButton.ToolTip = action + " · " + UiText.T("与会议软件里的静音相互独立");
         System.Windows.Automation.AutomationProperties.SetName(MicControlButton, UiText.T("本机Mic录音") + " · " + status + " · " + action);
     }
 
@@ -1021,7 +1022,7 @@ public partial class MainWindow : Window
             state = SessionState.Recording;
             pendingControl = "pause";
             UpdateControls();
-            if (state != SessionState.Recording || !SessionStateText.Text.Contains(UiText.T("等待采集边界确认")) || PauseButton.IsEnabled)
+            if (state != SessionState.Recording || !SessionStateText.Text.Contains(UiText.T("正在暂停…")) || PauseButton.IsEnabled)
                 throw new InvalidOperationException(UiText.T("Pause 未确认前 UI 状态不符。"));
             pendingControl = null;
             state = SessionState.Paused;

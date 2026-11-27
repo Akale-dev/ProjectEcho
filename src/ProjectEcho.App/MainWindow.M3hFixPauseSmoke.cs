@@ -39,11 +39,11 @@ public partial class MainWindow
                 Ack("pause", paused: true, mic: true, boundaryUs);
                 string pausedLabel = SessionStateText.Text;
                 Need(state == SessionState.Paused && elapsedUs == boundaryUs && pausedRecordingElapsedUs == boundaryUs &&
-                    pausedLabel.Contains(UiText.T("已暂停 · 计时停止，两路均不采集"), StringComparison.Ordinal) &&
-                    pausedLabel.EndsWith("00:00:01.23", StringComparison.Ordinal),
+                    pausedLabel.Contains(UiText.T("已暂停"), StringComparison.Ordinal) &&
+                    pausedLabel.EndsWith("00:00:01", StringComparison.Ordinal) && RecordingTimerDisplay == "00:00:01.23",
                     "Pause did not adopt the precise capture-thread boundary or translated frozen-time text.");
                 Need((string)PauseButton.Content == UiText.T("恢复录音") && microphoneEnabled &&
-                    MicStateText.Text == UiText.T("暂停，不采集；恢复录音后开启"),
+                    MicStateText.Text == UiText.T("已暂停"),
                     "Pause lost the resume command or microphone consent state.");
                 for (int index = 0; index < 3; index++)
                 {
@@ -54,9 +54,9 @@ public partial class MainWindow
                 Health(boundaryUs, paused: true, mic: true);
                 await Task.Delay(160, token);
                 await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
-                Need(elapsedUs == boundaryUs && SessionStateText.Text == pausedLabel &&
-                    RemoteHealth.Text == UiText.T("暂停 · 不采集") &&
-                    MicHealth.Text == UiText.T("暂停 · 不采集，恢复后开启") &&
+                Need(elapsedUs == boundaryUs && SessionStateText.Text == pausedLabel && RecordingTimerDisplay == "00:00:01.23" &&
+                    RemoteHealth.Text == UiText.T("已暂停") &&
+                    MicHealth.Text == UiText.T("已暂停") &&
                     RemoteLevel.Value == 0 && MicLevel.Value == 0 && remoteLevelTargetRawPeak == 0 && microphoneLevelTargetRawPeak == 0,
                     "Delayed health/levels or wall time changed a confirmed pause boundary or no-capture meters.");
                 Need(!PlaybackButton.IsEnabled && !PausePlaybackButton.IsEnabled && !ReplayPositionSlider.IsEnabled &&
@@ -69,7 +69,7 @@ public partial class MainWindow
                 Request("mic_off"); Ack("mic_off", paused: true, mic: false, boundaryUs);
                 Health(45_000_000, paused: false, mic: true);
                 Need(elapsedUs == boundaryUs && !microphoneEnabled && !microphoneRequested &&
-                    MicHealth.Text == UiText.T("关闭 · 不采集") && !MicControlButton.IsEnabled,
+                    MicHealth.Text == UiText.T("已关闭") && !MicControlButton.IsEnabled,
                     "Paused MicOff or a stale mic health report resumed collection/clock or restored consent.");
 
                 Request("resume");
@@ -84,7 +84,7 @@ public partial class MainWindow
                 Need(elapsedUs == boundaryUs && state == SessionState.Recording && !microphoneEnabled,
                     "A late paused health report overwrote the acknowledged resume state/time.");
                 Health(boundaryUs + 20_000, paused: false, mic: false);
-                Need(elapsedUs == boundaryUs + 20_000 && SessionStateText.Text.EndsWith("00:00:01.25", StringComparison.Ordinal),
+                Need(elapsedUs == boundaryUs + 20_000 && RecordingTimerDisplay == "00:00:01.25",
                     "Resumed time contains the pause gap or lost hundredth-second display.");
                 Health(boundaryUs + 10_000, paused: false, mic: false);
                 Need(elapsedUs == boundaryUs + 20_000, "Out-of-order active health moved time backwards.");

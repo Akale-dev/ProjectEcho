@@ -248,12 +248,13 @@
     <Style x:Key="SearchBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
       <Setter Property="Background" Value="{DynamicResource SoftFillBrush}"/><Setter Property="BorderThickness" Value="0"/>
       <Setter Property="MinHeight" Value="28"/><Setter Property="Height" Value="28"/><Setter Property="local:Ui.Radius" Value="8"/>
+      <Setter Property="Padding" Value="6,0,6,0"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
         <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="0" CornerRadius="8">
           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Path Data="{StaticResource IconSearch}" Style="{StaticResource Icon}" Stroke="{DynamicResource MutedBrush}" Width="13" Height="13" Margin="8,0,0,0"/>
             <TextBlock x:Name="Hint" Grid.Column="1" Text="{TemplateBinding Tag}" Foreground="{DynamicResource FaintBrush}" Margin="8,0,6,0" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed"/>
-            <ScrollViewer x:Name="PART_ContentHost" Grid.Column="1" Focusable="False" Margin="6,0,6,0" VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+            <ScrollViewer x:Name="PART_ContentHost" Grid.Column="1" Focusable="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
           </Grid>
         </Border>
         <ControlTemplate.Triggers>

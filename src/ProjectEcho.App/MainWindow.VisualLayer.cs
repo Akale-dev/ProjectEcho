@@ -53,8 +53,6 @@ public partial class MainWindow
         catch { /* Appearance is a convenience; the current window already shows the choice. */ }
     }
 
-    private void SourceSearch_Changed(object sender, TextChangedEventArgs e) => ApplySourceFilter();
-
     private void ApplySourceFilter()
     {
         if (SourceBox is null || SourceSearchBox is null) return;

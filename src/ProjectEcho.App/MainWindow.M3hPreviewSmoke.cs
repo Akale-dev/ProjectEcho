@@ -55,7 +55,7 @@ public partial class MainWindow
         var attack = await ObserveFramesAsync(() => remoteOnly.Publish(0.4f, 0.9f, microphoneStarted: false),
             () => Math.Abs(remoteLevelTargetRawPeak - 0.4) < 0.001);
         Need(Math.Abs(remoteLevelTargetRawPeak - 0.4) < 0.001 && microphoneLevelTargetRawPeak == 0 && MicLevel.Value == 0 &&
-            RemoteHealth.Text.Contains("0 帧", StringComparison.Ordinal) && !microphoneRequested,
+            !RemoteHealth.Text.Contains("帧", StringComparison.Ordinal) && !microphoneRequested,
             "Remote preview failed to respond before recording, persisted a mic peak while off, or claimed recorded frames.");
         Need(attack.Remote.All(value => value is > 0 and < 1) && attack.Remote[^1] > attack.Remote[0] &&
             attack.Remote.Select(value => Math.Round(value, 4)).Distinct().Count() >= 3,
@@ -83,7 +83,7 @@ public partial class MainWindow
             () => Math.Abs(microphoneLevelTargetRawPeak - 0.6) < 0.001);
         Need(microphoneRequested && microphonePreviewActive && !microphoneEnabled && MicIconBody.IsVisible &&
             Math.Abs(microphoneLevelTargetRawPeak - 0.6) < 0.001 && MicLevel.Value is > 0 and < 1 &&
-            MicHealth.Text.Contains("0 帧", StringComparison.Ordinal),
+            !MicHealth.Text.Contains("帧", StringComparison.Ordinal),
             "Explicit mic preview did not show a live peak without claiming a recording track.");
         Need(micAttack.Microphone[^1] > micAttack.Microphone[0] &&
             micAttack.Microphone.Select(value => Math.Round(value, 4)).Distinct().Count() >= 3,
@@ -95,7 +95,7 @@ public partial class MainWindow
         await micOwner.ReleaseEntered.Task.WaitAsync(token); await PumpAsync();
         Need(microphonePreviewStopping && microphonePreviewActive && !microphoneRequested && !MicOffMark.IsVisible &&
             !MicControlButton.IsEnabled && !StartButton.IsEnabled &&
-            MicStateText.Text.Contains("等待采集边界确认", StringComparison.Ordinal) &&
+            MicStateText.Text == UiText.T("正在关闭…") &&
             ScopeText.Text.Contains("等待采集边界确认", StringComparison.Ordinal),
             "MicOff claims collection stopped, or permits capture, before the slow preview release boundary.");
         double pendingRemote = remoteLevelTargetRawPeak, pendingMic = microphoneLevelTargetRawPeak;
@@ -121,7 +121,7 @@ public partial class MainWindow
         await unreportedMicOwner.ReleaseEntered.Task.WaitAsync(token); await PumpAsync();
         Need(microphonePreviewStopping && !microphonePreviewActive && !microphoneRequested &&
             MicIconBody.IsVisible && !MicOffMark.IsVisible && !StartButton.IsEnabled &&
-            MicStateText.Text.Contains("等待采集边界确认", StringComparison.Ordinal) &&
+            MicStateText.Text == UiText.T("正在关闭…") &&
             ScopeText.Text.Contains("等待采集边界确认", StringComparison.Ordinal),
             "Quick On/Off before the first Started callback displayed OFF before release.");
         unreportedMicOwner.Publish(0.99f, 0.99f, microphoneStarted: true); await PumpAsync();
@@ -178,7 +178,7 @@ public partial class MainWindow
         RecordNavigationButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await SettleAsync();
         Need(RemoteLevel.Value == 0 && MicLevel.Value == 0 && remoteLevelTargetRawPeak == 0 &&
             microphoneLevelTargetRawPeak == 0 && elapsedUs == 0 &&
-            RemoteHealth.Text.Contains("0 帧", StringComparison.Ordinal) && MicHealth.Text.Contains("0 帧", StringComparison.Ordinal),
+            !RemoteHealth.Text.Contains("帧", StringComparison.Ordinal) && !MicHealth.Text.Contains("帧", StringComparison.Ordinal),
             "Entering a new recording retained the previous meeting's observed-audio counters.");
 
         // Put the main window in a non-recording page while an isolated failure fixture

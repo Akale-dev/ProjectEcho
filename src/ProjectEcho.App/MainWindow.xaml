@@ -1,10 +1,12 @@
 <Window x:Class="ProjectEcho.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:ProjectEcho.App"
         Title="{DynamicResource Loc7BFE52CB2EECC22F}" Icon="Assets/ProjectEcho.ico" Width="1280" Height="720" MinWidth="960" MinHeight="640" WindowStartupLocation="CenterScreen" Closing="Window_Closing" PreviewKeyDown="ReplayShortcut_KeyDown" StateChanged="Window_StateChanged"
-        FontFamily="{DynamicResource AppFontFamily}" FontSize="13" Foreground="{DynamicResource TextBrush}" Background="{DynamicResource CanvasBrush}" UseLayoutRounding="True">
+        FontFamily="{DynamicResource AppFontFamily}" FontSize="13" Foreground="{DynamicResource TextBrush}" Background="{DynamicResource CanvasBrush}" UseLayoutRounding="True"
+        Typography.NumeralAlignment="Tabular">
   <WindowChrome.WindowChrome>
     <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="1" CornerRadius="0" UseAeroCaptionButtons="False"/>
   </WindowChrome.WindowChrome>
   <Window.Resources>
+    <local:SourceDetailConverter x:Key="SourceDetail"/>
     <!-- Selectable source row: radio mark, name, identity detail and an activity mark for sessions that are sounding. -->
     <Style x:Key="SourceRow" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
       <Setter Property="MinHeight" Value="40"/><Setter Property="ToolTip" Value="{Binding DisplayName}"/>
@@ -21,9 +23,8 @@
               <Rectangle Width="3" Height="8" RadiusX="1" RadiusY="1" Fill="{DynamicResource OkBrush}" VerticalAlignment="Bottom"/>
             </StackPanel>
             <TextBlock DockPanel.Dock="Left" Text="{Binding Root.Name}" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
-            <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-              <TextBlock.Text><MultiBinding StringFormat="PID {0} · {1}"><Binding Path="Root.ProcessId"/><Binding Path="EndpointName"/></MultiBinding></TextBlock.Text>
-            </TextBlock>
+            <!-- PID and output device; an application without an audio session shows its window title instead, to tell instances apart. -->
+            <TextBlock Text="{Binding Converter={StaticResource SourceDetail}}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
           </DockPanel>
         </Border>
         <ControlTemplate.Triggers>
@@ -165,26 +166,52 @@
                     <Button x:Name="RefreshButton" DockPanel.Dock="Right" Click="Refresh_Click" Style="{StaticResource IconButton}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Center" ToolTip="{DynamicResource Loc2B6272BB04B3A5A3}" AutomationProperties.Name="{DynamicResource Loc2B6272BB04B3A5A3}">
                       <Path Data="{StaticResource IconRefresh}" Style="{StaticResource Icon}"/>
                     </Button>
-                    <TextBox x:Name="SourceSearchBox" DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="150" Margin="0,0,8,0" Tag="{DynamicResource LocCDCE5B77914B7FE8}" TextChanged="SourceSearch_Changed" AutomationProperties.Name="{DynamicResource LocCDCE5B77914B7FE8}"/>
                   </DockPanel>
                   <Grid Grid.Row="2" Margin="8,0,8,6">
-                    <ListBox x:Name="SourceBox" SelectionChanged="Selection_Changed" ItemContainerStyle="{StaticResource SourceRow}" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Loc9C08AAEADF48A956}">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <!-- Search filters the list; its drop-down offers every other running application, which joins the list once picked. -->
+                    <Grid x:Name="SourceSearchRow" Margin="2,0,2,6" IsEnabled="{Binding IsEnabled, ElementName=SourceBox}">
+                      <Grid.Style><Style TargetType="Grid"><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Grid.Style>
+                      <TextBox x:Name="SourceSearchBox" Style="{StaticResource SearchBox}" Height="30" Padding="6,0,32,0" Tag="{DynamicResource LocCDCE5B77914B7FE8}" TextChanged="SourceSearch_Changed" PreviewKeyDown="SourceSearch_KeyDown" AutomationProperties.Name="{DynamicResource LocCDCE5B77914B7FE8}"/>
+                      <Button x:Name="SourceAppsButton" Click="SourceApps_Click" Style="{StaticResource IconButton}" Width="26" Height="26" HorizontalAlignment="Right" Margin="0,0,2,0" ToolTip="{DynamicResource Loc182E9F00CE487A3A}" AutomationProperties.Name="{DynamicResource Loc182E9F00CE487A3A}">
+                        <Path Data="{StaticResource IconChevronDown}" Style="{StaticResource Icon}" Width="11" Height="11"/>
+                      </Button>
+                      <Popup x:Name="SourceAppsPopup" PlacementTarget="{Binding ElementName=SourceSearchBox}" Placement="Bottom" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="SourceAppsPopup_Closed">
+                        <Border Width="{Binding ActualWidth, ElementName=SourceSearchBox}" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4,7,4,4">
+                          <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Loc0335845D721F1A32}" FontSize="11.5" Foreground="{DynamicResource FaintBrush}" Margin="10,0,10,4"/>
+                            <TextBlock x:Name="SourceAppsEmptyText" DockPanel.Dock="Top" Text="{DynamicResource Loc258EA69C27628CB1}" Foreground="{DynamicResource FaintBrush}" Margin="10,6,10,10" Visibility="Collapsed"/>
+                            <ListBox x:Name="SourceAppsBox" MaxHeight="264" PreviewKeyDown="SourceApps_KeyDown" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Loc0335845D721F1A32}">
+                              <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}"><Setter Property="MinHeight" Value="36"/><EventSetter Event="PreviewMouseLeftButtonUp" Handler="SourceApp_Click"/></Style></ListBox.ItemContainerStyle>
+                              <ListBox.ItemTemplate><DataTemplate>
+                                <DockPanel LastChildFill="True">
+                                  <TextBlock DockPanel.Dock="Left" Text="{Binding Root.Name}" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                  <TextBlock DockPanel.Dock="Left" Text="{Binding Root.ProcessId, StringFormat=PID {0}}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                  <TextBlock Text="{Binding WindowTitle}" FontSize="12" Foreground="{DynamicResource FaintBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                </DockPanel>
+                              </DataTemplate></ListBox.ItemTemplate>
+                            </ListBox>
+                          </DockPanel>
+                        </Border>
+                      </Popup>
+                    </Grid>
+                    <ListBox x:Name="SourceBox" Grid.Row="1" SelectionChanged="Selection_Changed" ItemContainerStyle="{StaticResource SourceRow}" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Loc9C08AAEADF48A956}">
                       <ListBox.Style><Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}"><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
                     </ListBox>
                     <!-- Shown only when enumeration has finished with nothing to list, or the search matches nothing. -->
-                    <TextBlock x:Name="SourceEmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FaintBrush}" IsHitTestVisible="False">
+                    <TextBlock x:Name="SourceEmptyText" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource FaintBrush}" IsHitTestVisible="False">
                       <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                         <Setter Property="Visibility" Value="Collapsed"/><Setter Property="Text" Value="{DynamicResource Loc52E61F1EED62592E}"/>
                         <Style.Triggers>
                           <DataTrigger Binding="{Binding Text, ElementName=SourceSearchBox}" Value=""><Setter Property="Text" Value="{DynamicResource Loc966A7B8FC1BCE105}"/></DataTrigger>
                           <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions><Condition Binding="{Binding HasItems, ElementName=SourceBox}" Value="False"/><Condition Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="0"/><Condition Binding="{Binding IsEnabled, ElementName=RefreshButton}" Value="True"/></MultiDataTrigger.Conditions>
+                            <MultiDataTrigger.Conditions><Condition Binding="{Binding HasItems, ElementName=SourceBox}" Value="False"/><Condition Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="0"/><Condition Binding="{Binding IsEnabled, ElementName=RefreshButton}" Value="True"/><Condition Binding="{Binding IsOpen, ElementName=SourceAppsPopup}" Value="False"/></MultiDataTrigger.Conditions>
                             <Setter Property="Visibility" Value="Visible"/>
                           </MultiDataTrigger>
                         </Style.Triggers>
                       </Style></TextBlock.Style>
                     </TextBlock>
-                    <DockPanel>
+                    <DockPanel Grid.RowSpan="2">
                       <DockPanel.Style><Style TargetType="DockPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></DockPanel.Style>
                       <Border DockPanel.Dock="Bottom" Style="{StaticResource Well}" Padding="14,10" Margin="0,8,0,0">
                         <TextBlock x:Name="EndpointScopeNotice" Text="{DynamicResource Loc21DFB0C9D65FF40D}" Foreground="{DynamicResource MutedBrush}"/>
@@ -257,7 +284,7 @@
                   <Grid x:Name="RecorderLivePanel" Grid.Row="2">
                     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Viewbox HorizontalAlignment="Center" VerticalAlignment="Center" StretchDirection="DownOnly" MaxHeight="132" Margin="0,8,0,8">
-                      <TextBlock x:Name="RecordingTimerText" Text="00:00:00" FontFamily="{DynamicResource NumberFontFamily}" FontSize="132" FontWeight="Light" Foreground="{DynamicResource ControlBorderBrush}" TextWrapping="NoWrap" LineHeight="132" LineStackingStrategy="BlockLineHeight"/>
+                      <TextBlock x:Name="RecordingTimerText" FontFamily="{DynamicResource NumberFontFamily}" FontSize="132" FontWeight="Light" Foreground="{DynamicResource ControlBorderBrush}" TextWrapping="NoWrap" LineHeight="132" LineStackingStrategy="BlockLineHeight"><Run x:Name="RecordingTimerMain" Text="00:00:00"/><Run x:Name="RecordingTimerFraction" Text=".00" FontSize="78"/></TextBlock>
                     </Viewbox>
                     <Border x:Name="LevelMeterPanel" Grid.Row="1" Style="{StaticResource Well}" Padding="18,14,18,11" Margin="0,0,0,20">
                       <Grid>

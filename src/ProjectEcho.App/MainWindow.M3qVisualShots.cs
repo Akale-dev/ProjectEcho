@@ -36,7 +36,21 @@ public partial class MainWindow
         {
             // First start with nothing using audio: the list and the microphone picker show their placeholders.
             Width = 1280; Height = 720; NavigateTo(0); UpdateControls(); await RenderAsync(); Save("00-record-no-sources-light.png");
-            SourceBox.ItemsSource = sources; EndpointBox.ItemsSource = devices;
+            // Running applications as the machine would report them: Teams is a known meeting client without sound yet,
+            // Chrome is already listed through its audio session, the rest are ordinary windows offered only in the search drop-down.
+            var applications = new[]
+            {
+                new ApplicationCandidate(Identity(30112, "ms-teams"), "Microsoft Teams", true),
+                new ApplicationCandidate(Identity(6120, "chrome"), "周会议程 - Google Chrome", true),
+                new ApplicationCandidate(Identity(41020, "notepad"), "会议纪要.txt - 记事本", false),
+                new ApplicationCandidate(Identity(41544, "obs64"), "OBS Studio", false),
+                new ApplicationCandidate(Identity(42010, "PotPlayerMini64"), "培训录像.mp4 - PotPlayer", false)
+            };
+            enumerateApplications = () => applications; sourceIsRunning = _ => true;
+            ShowSources(MergeSources(sources, applications), keepSelection: false); EndpointBox.ItemsSource = devices;
+            Need(SourceBox.Items.Count == 5 && SourceBox.Items.Cast<ProcessSource>().Count(source => source.Root.ProcessId == 6120) == 1 &&
+                SourceBox.Items[4] is ProcessSource { Root.Name: "ms-teams", EndpointName: "", SessionState: "" } silentTeams && silentTeams.AudioProcess == silentTeams.Root,
+                "A running meeting client without sound is not listed once, or an ordinary window was listed without being picked.");
             MicBox.DisplayMemberPath = "Name"; MicBox.ItemsSource = new[] { microphone };
             foreach (bool dark in new[] { false, true })
             {
@@ -68,16 +82,74 @@ public partial class MainWindow
             }
             useDarkTheme = false; ApplyVisualTheme();
 
+            // Search drop-down: every other running application, filtered by the query; picking one adds it to the list and selects it.
+            SourceBox.SelectedIndex = -1; await ShowSourceApplicationsAsync(evenWhenEmpty: true); await RenderAsync();
+            Need(SourceAppsPopup.IsOpen && SourceAppsBox.Items.Cast<ApplicationCandidate>().Select(item => item.Root.Name).SequenceEqual(["notepad", "obs64", "PotPlayerMini64"]),
+                "The drop-down does not offer exactly the running applications that are not in the list yet.");
+            await SaveElementAsync("27-source-apps-dropdown-light.png", (FrameworkElement)SourceAppsPopup.Child);
+            SourceAppsPopup.IsOpen = false;
+            SourceSearchBox.Text = "obs"; await Task.Delay(60, token); await RenderAsync();
+            Need(SourceAppsPopup.IsOpen && SourceAppsBox.Items.Count == 1 && SourceBox.Items.Count == 0 && !SourceEmptyText.IsVisible,
+                "Searching did not offer the matching running application, or the list claimed there was no match while offering one.");
+            var obs = (ApplicationCandidate)SourceAppsBox.Items[0];
+            PickSourceApplication(obs); await RenderAsync();
+            Need(!SourceAppsPopup.IsOpen && SourceSearchBox.Text.Length == 0 && SourceBox.Items.Count == 6 && pinnedSources.Count == 1 &&
+                SourceBox.SelectedItem is ProcessSource { EndpointName: "" } picked && picked.Root == obs.Root && picked.AudioProcess == obs.Root,
+                "Picking an application from the drop-down did not add and select its process tree.");
+            Save("28-record-picked-app-light.png");
+            // A later refresh keeps the pick; once the application has an audio session, the same tree is listed through it, once.
+            ShowSources(MergeSources(sources, applications), keepSelection: true);
+            Need(SourceBox.SelectedItem is ProcessSource kept && kept.Root == obs.Root && SourceBox.Items.Count == 6, "Refreshing the list dropped the picked application.");
+            var sounding = sources.Append(new ProcessSource(obs.Root, obs.Root, "synthetic-speaker", "扬声器 (Synthetic Audio)", "AudioSessionStateActive", "obs64 · PID 41544")).ToArray();
+            ShowSources(MergeSources(sounding, applications), keepSelection: true);
+            Need(SourceBox.SelectedItem is ProcessSource { EndpointName: "扬声器 (Synthetic Audio)" } heard && heard.Root == obs.Root &&
+                SourceBox.Items.Cast<ProcessSource>().Count(source => source.Root == obs.Root) == 1,
+                "The picked application was listed twice, or lost its selection, once it had an audio session.");
+            pinnedSources.Clear(); ShowSources(MergeSources(sources, applications), keepSelection: false); SourceBox.SelectedIndex = 0; UpdateControls();
+
+            // Digits are tabular: the clock and the toolbar capsule keep their width whatever the time is.
+            double ClockWidth(string digits)
+            { RecordingTimerMain.Text = digits; RecordingTimerFraction.Text = "." + digits[..2]; RecordingTimerText.UpdateLayout(); return RecordingTimerText.ActualWidth; }
+            double CapsuleWidth(string digits) { SessionStateText.Text = "正在录音 · " + digits; SessionStateText.UpdateLayout(); return SessionStateText.ActualWidth; }
+            Need(Math.Abs(ClockWidth("11:11:11") - ClockWidth("00:00:00")) < 0.01 && Math.Abs(ClockWidth("47:47:47") - ClockWidth("88:88:88")) < 0.01 &&
+                Math.Abs(CapsuleWidth("11:11:11") - CapsuleWidth("00:00:00")) < 0.01, "Changing digits change the width of the clock or the toolbar capsule.");
+            UpdateControls();
+
+            // Display clock between two host reports: it advances, at most 400 ms, never backwards, and shows the host's value when paused.
+            interpolateRecordingClock = true; state = SessionState.Recording; elapsedUs = 5_000_000; UpdateControls();
+            await Task.Delay(150, token); RefreshRecordingClock();
+            long advanced = clockShownUs;
+            Need(recordingClockTimer.IsEnabled && advanced is > 5_000_000 and <= 5_400_000 && RecordingTimerDisplay.StartsWith("00:00:05.", StringComparison.Ordinal) &&
+                RecordingTimerDisplay != "00:00:05.00", "The clock did not advance between two host reports.");
+            await Task.Delay(600, token); RefreshRecordingClock();
+            Need(clockShownUs == 5_400_000 && RecordingTimerDisplay == "00:00:05.40", "The clock ran more than 400 ms past the last host report.");
+            elapsedUs = 5_200_000; RefreshRecordingClock();
+            Need(clockShownUs is >= 5_400_000 and <= 5_600_000, "A host report older than the display moved the running clock backwards.");
+            state = SessionState.Paused; pausedRecordingElapsedUs = elapsedUs = 5_210_000; UpdateControls();
+            Need(!recordingClockTimer.IsEnabled && RecordingTimerDisplay == "00:00:05.21" && SessionStateText.Text.EndsWith("00:00:05", StringComparison.Ordinal),
+                "A paused clock does not show the host's boundary, or the toolbar capsule does not show whole seconds.");
+            interpolateRecordingClock = false; pausedRecordingElapsedUs = null; state = SessionState.Idle; elapsedUs = 0; UpdateControls();
+
+            // Meter lines say what the state is; attention-worthy notes stay, the rest is left to warnings and the log.
+            Need(MeterStatus("超过2秒无音频包 · 不等于静音") == "超过 2 秒没有收到音频" && MeterStatus("已观察到声音 · 设备位置异常，完整性降级") == "有声音 · 设备时钟异常" &&
+                MeterStatus("已观察到声音 · API QPC计时，设备计数不可用") == "有声音" && MeterStatus("收到有效包 · 尚未观察到声音") == "暂无声音" &&
+                MeterStatus("合成的采集故障") == "合成的采集故障", "Host states are not shown in plain words, or a fault text was altered.");
+
             // Display-only recording states: the fields are set directly and no session exists.
             BeginRecordingProcessing(Path.Combine(dataRoot, "synthetic-not-recorded"), "项目周会");
             state = SessionState.Recording; microphoneEnabled = true; fixedMicrophoneName = microphone.Name; elapsedUs = 1_457_000_000;
-            RemoteHealth.Text = "正常 · 69,936,000 帧"; MicHealth.Text = "正常 · 69,936,000 帧";
+            RemoteHealth.Text = UiText.F($"{MeterStatus("已观察到声音")} · {69_936_000:N0} 帧"); MicHealth.Text = UiText.F($"{MeterStatus("收到有效包 · 尚未观察到声音")} · {69_936_000:N0} 帧");
             UpdateControls(); SetLevelMeterTargets(.55, .12);
             for (int frame = 0; frame < 24; frame++) await RenderAsync();
             SetLevelMeterTargets(.08, .03);
             for (int frame = 0; frame < 6; frame++) await RenderAsync();
             Save("04-record-live-light.png");
-            state = SessionState.Paused; UpdateControls(); await RenderAsync(); Save("05-record-paused-light.png");
+            bool Defensive() => M3dVisualChildren<System.Windows.Controls.TextBlock>(RecordingStateCard).Concat(M3dVisualChildren<System.Windows.Controls.TextBlock>(RecordingSourceCard))
+                .Where(text => text.IsVisible).Any(text => text.Text.Contains("不采集") || text.Text.Contains("不等于") || text.Text.Contains("不代表") || text.Text.Contains("不保存"));
+            Need(RecordingTimerDisplay == "00:24:17.00" && !Defensive(), "The live recording page still shows wording about what a state does not do.");
+            state = SessionState.Paused; UpdateControls(); ShowPausedCaptureHealth(); await RenderAsync(); Save("05-record-paused-light.png");
+            Need(RecorderStateText.Text == "已暂停" && RemoteHealth.Text == "已暂停" && MicStateText.Text == "已暂停" && !Defensive(),
+                "The paused recording page still shows wording about what a state does not do.");
             state = SessionState.Recording; UpdateControls();
 
             // Library pages on a synthetic meeting while the display-only recording state is still shown.
@@ -207,6 +279,7 @@ public partial class MainWindow
             ChangeLanguage("zh-CN", persist: false);
             return new { Status = "PASS", Images = images, CaptureStarted = false, MicrophoneCollected = false, PlaybackStarted = false,
                 CheckBoxHadKeyboardFocus = checkBoxHadKeyboardFocus, SubtitleUndoRestoresSavedCue = true, ReturnsToMeetingAfterRecordingPage = true, NotesSavedInFiling = true,
+                SilentMeetingClientListed = true, RunningApplicationPickedFromSearch = true, TabularDigits = true, ClockInterpolatesAtMost400Ms = true, PlainMeterWording = true,
                 Source = "SYNTHETIC SOURCES / SYNTHETIC TWO-SECOND MEETING / DISPLAY-ONLY RECORDING STATE" };
         }
         finally
@@ -216,6 +289,18 @@ public partial class MainWindow
         }
 
         void Save(string name) => SaveLayoutImage(evidence, name, 1, images);
+        async Task SaveElementAsync(string name, FrameworkElement element)
+        {
+            element.UpdateLayout(); await RenderAsync();
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth), (int)Math.Ceiling(element.ActualHeight),
+                96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(element);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            string path = Path.Combine(evidence, name);
+            using (var output = File.Create(path)) encoder.Save(output);
+            images.Add(path);
+        }
         async Task SaveDialogAsync(string name, Window dialog)
         {
             try

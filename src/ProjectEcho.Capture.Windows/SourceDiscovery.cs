@@ -214,6 +214,23 @@ public static class SourceDiscovery
         return parents;
     }
 
+    /// <summary>Parent and executable name of every process in one snapshot. Names carry no extension.</summary>
+    internal static Dictionary<int, (int Parent, string Name)> ReadProcesses()
+    {
+        var processes = new Dictionary<int, (int, string)>();
+        using var snapshot = CreateToolhelp32Snapshot(2, 0);
+        if (snapshot.IsInvalid) return processes;
+        var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>(), ExeFile = "" };
+        if (!Process32First(snapshot, ref entry)) return processes;
+        do
+        {
+            processes[unchecked((int)entry.ProcessId)] = (unchecked((int)entry.ParentProcessId),
+                Path.GetFileNameWithoutExtension(entry.ExeFile ?? ""));
+        }
+        while (Process32Next(snapshot, ref entry));
+        return processes;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ProcessEntry
     {

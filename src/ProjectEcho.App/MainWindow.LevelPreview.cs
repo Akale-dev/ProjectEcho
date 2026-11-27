@@ -101,22 +101,45 @@ public partial class MainWindow
     {
         string stateText = reading.State switch
         {
-            AudioLevelPreviewState.NotSelected => microphone ? UiText.T("关闭，不采集") : UiText.T("尚未选择来源"),
-            AudioLevelPreviewState.Preparing => UiText.T("正在开启声音预览…"),
-            AudioLevelPreviewState.SignalObserved => UiText.T("已观察到声音"),
-            AudioLevelPreviewState.NoActiveSession => UiText.T("尚无活动音频会话"),
-            AudioLevelPreviewState.NoSignalObserved => reading.Diagnostic == "waiting_for_pcm" ? UiText.T("尚未收到音频包") : UiText.T("尚未观察到声音"),
+            AudioLevelPreviewState.NotSelected => microphone ? UiText.T("已关闭") : UiText.T("未选择来源"),
+            AudioLevelPreviewState.Preparing => UiText.T("正在开启…"),
+            AudioLevelPreviewState.SignalObserved => UiText.T("有声音"),
+            AudioLevelPreviewState.NoActiveSession => UiText.T("暂无声音"),
+            AudioLevelPreviewState.NoSignalObserved => reading.Diagnostic == "waiting_for_pcm" ? UiText.T("等待音频") : UiText.T("暂无声音"),
             AudioLevelPreviewState.StaleSelection => UiText.T("来源已变化，请重新选择"),
             _ => UiText.T("电平预览不可用")
         };
-        return UiText.F($"预览：{stateText} · 录音 0 帧");
+        return stateText;
+    }
+
+    // The host reports one state sentence per track. The meter line shows the state itself and keeps the
+    // notes that call for attention; the session warnings and the log keep the host's full wording.
+    private static string MeterStatus(string hostStatus)
+    {
+        const string clockAnomaly = " · 设备位置异常，完整性降级", limitedClock = " · API QPC计时，设备计数不可用";
+        string note = "";
+        if (hostStatus.EndsWith(clockAnomaly, StringComparison.Ordinal))
+        { hostStatus = hostStatus[..^clockAnomaly.Length]; note = " · " + UiText.T("设备时钟异常"); }
+        else if (hostStatus.EndsWith(limitedClock, StringComparison.Ordinal)) hostStatus = hostStatus[..^limitedClock.Length];
+        return hostStatus switch
+        {
+            "已观察到声音" => UiText.T("有声音"),
+            "收到有效包 · 尚未观察到声音" => UiText.T("暂无声音"),
+            "已收到明确SILENT静音包" => UiText.T("静音"),
+            "尚未收到音频包" => UiText.T("等待音频"),
+            "超过2秒无音频包 · 不等于静音" => UiText.T("超过 2 秒没有收到音频"),
+            "已暂停 · 不采集" => UiText.T("已暂停"),
+            "关闭 · 不采集" => UiText.T("已关闭"),
+            "麦克风正在初始化，尚未开始采集" => UiText.T("正在开启…"),
+            _ => UiText.T(hostStatus)
+        } + note;
     }
 
     private void ResetRecordingLevelCounters()
     {
         ResetLevelMeterDisplay();
-        RemoteHealth.Text = UiText.T("尚未观察到声音 · 0 帧");
-        MicHealth.Text = UiText.T("尚未观察到声音 · 0 帧");
-        if (!microphoneRequested && !microphoneEnabled) MicHealth.Text = UiText.T("关闭 · 0 帧");
+        RemoteHealth.Text = UiText.T("暂无声音");
+        MicHealth.Text = UiText.T("暂无声音");
+        if (!microphoneRequested && !microphoneEnabled) MicHealth.Text = UiText.T("已关闭");
     }
 }

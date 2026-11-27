@@ -47,12 +47,46 @@ public partial class MainWindow
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         LiveControlsPanel.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         RecorderStateText.Text = StateDescription();
-        var elapsed = TimeSpan.FromMilliseconds(Math.Max(0, elapsedUs) / 1000d);
-        RecordingTimerText.Text = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+        recordingClockTimer.IsEnabled = interpolateRecordingClock && state == SessionState.Recording && !starting && pausedRecordingElapsedUs is null;
+        RefreshRecordingClock();
         RecordingTimerText.SetResourceReference(TextBlock.ForegroundProperty, live || elapsedUs > 0 ? "TextBrush" : "ControlBorderBrush");
+        if (live || elapsedUs > 0) RecordingTimerFraction.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "FaintBrush");
+        else RecordingTimerFraction.ClearValue(System.Windows.Documents.TextElement.ForegroundProperty);
         RecorderStateText.SetResourceReference(TextBlock.ForegroundProperty, state == SessionState.Recording && !starting ? "AccentInkBrush" : "MutedBrush");
         RecorderStateDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
             state == SessionState.Recording && !starting ? "AccentBrush" : live ? "WarnBrush" : "FaintBrush");
+    }
+
+    // Display clock. The capture host reports the recording time about five times a second. Between two
+    // reports the display advances on the local clock so the hundredths run smoothly: never more than
+    // 400 ms past the last report, never backwards while running, and not at all while starting, paused,
+    // stopping or saved, when the host's value is shown as is. Stored times always come from the host.
+    private readonly System.Windows.Threading.DispatcherTimer recordingClockTimer =
+        new(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+    private bool interpolateRecordingClock;
+    private long clockReportedUs = -1, clockReportedAt, clockShownUs;
+
+    private long DisplayedElapsedUs()
+    {
+        if (elapsedUs != clockReportedUs) { clockReportedUs = elapsedUs; clockReportedAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
+        bool running = interpolateRecordingClock && state == SessionState.Recording && !starting && pausedRecordingElapsedUs is null && elapsedUs > 0;
+        if (!running) return clockShownUs = elapsedUs;
+        long target = elapsedUs + Math.Min(400_000, (long)System.Diagnostics.Stopwatch.GetElapsedTime(clockReportedAt).TotalMicroseconds);
+        return clockShownUs = clockShownUs > elapsedUs + 400_000 ? target : Math.Max(clockShownUs, target);
+    }
+
+    private string RecordingTimerDisplay => RecordingTimerMain.Text + RecordingTimerFraction.Text;
+
+    private void RefreshRecordingClock()
+    {
+        long shown = DisplayedElapsedUs();
+        string text = TimelineTimestamp.FromMicroseconds(shown); // hh:mm:ss.ff
+        string main = text[..^3], fraction = text[^3..];
+        if (RecordingTimerMain.Text != main) RecordingTimerMain.Text = main;
+        if (RecordingTimerFraction.Text != fraction) RecordingTimerFraction.Text = fraction;
+        // The toolbar capsule is read at a glance from any page: whole seconds, changing with the clock.
+        string capsule = StateDescription() + (shown > 0 ? " · " + main : "");
+        if (SessionStateText.Text != capsule) SessionStateText.Text = capsule;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -253,6 +287,8 @@ public partial class MainWindow
         ApplyVisualTheme();
         SystemParameters.StaticPropertyChanged += OnSystemVisualSettingsChanged;
         Closed += (_, _) => SystemParameters.StaticPropertyChanged -= OnSystemVisualSettingsChanged;
+        recordingClockTimer.Tick += (_, _) => RefreshRecordingClock();
+        Closed += (_, _) => recordingClockTimer.Stop();
     }
 
     private void OnSystemVisualSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

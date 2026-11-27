@@ -174,6 +174,7 @@ M3hMeterDisplayTests.Register(Run);
 M3hFixPauseTests.Register(Run, output);
 M3hFixStorageTests.Register(Run, output);
 M3eMeetingLogTests.Register(Run, output);
+M31ApplicationDiscoveryTests.Register(Run);
 M4aTimelineTests.Register(Run, output);
 TruePeakTests.Register(Run, output);
 M2ExportTests.Register(Run, output);

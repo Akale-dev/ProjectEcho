@@ -71,5 +71,22 @@
   "返回": "Go Back",
   "正在录音，尚未保存": "The recording is not saved yet",
   "可以停止并保存后关闭窗口，也可以继续录音。": "Stop and save before closing, or keep recording.",
-  "继续录音": "Keep Recording"
+  "继续录音": "Keep Recording",
+  "有声音": "Sound",
+  "暂无声音": "No sound yet",
+  "静音": "Silent",
+  "等待音频": "Waiting for audio",
+  "超过 2 秒没有收到音频": "No audio received for over 2 s",
+  "已暂停": "Paused",
+  "已关闭": "Off",
+  "已开启": "On",
+  "正在开启…": "Turning on…",
+  "正在关闭…": "Turning off…",
+  "正在启动…": "Starting…",
+  "未选择来源": "No source selected",
+  "设备时钟异常": "Device clock anomaly",
+  "与会议软件里的静音相互独立": "Independent of the mute button in your meeting app",
+  "从正在运行的应用中选择": "Choose from running apps",
+  "正在运行的应用": "Running apps",
+  "没有匹配的应用": "No matching app"
 }
