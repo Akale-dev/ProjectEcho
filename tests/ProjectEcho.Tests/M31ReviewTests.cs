@@ -34,6 +34,7 @@ internal static partial class M31ReviewTests
             if (!Directory.GetDirectories(library).SequenceEqual([other]) || File.ReadAllText(original) != "synthetic malformed audio")
                 throw new InvalidDataException("Failed import retained temporary files or changed a neighbouring folder.");
         });
+        Test(9, "writer stall retains both synthetic streams within the byte budget", () => M1RecordingTests.WriterStall(Path.Combine(output, "writer-stall")));
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 

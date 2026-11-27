@@ -32,6 +32,40 @@ internal static class M1RecordingTests
         DeviceClockClassification(Path.Combine(output, "m1-recording-device-clock"));
     }
 
+    internal static void WriterStall(string directory)
+    {
+        var clock = new TestClock(); var factory = new FakeFactory();
+        var session = new RecordingSession(factory, clock.Read, _ => 1L << 40);
+        using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
+        try
+        {
+            var options = Options(directory);
+            Await(session.StartAsync(options with { Selection = options.Selection with { MicrophoneEnabled = true } }));
+            // Hold the real writer at a single queued action without adding a hook to the audio callback.
+            var type = typeof(RecordingSession).GetNestedType("Write", System.Reflection.BindingFlags.NonPublic)!;
+            Action<M1Storage> stall = _ => { entered.Set(); if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException(); };
+            var item = Activator.CreateInstance(type, stall, null)!;
+            typeof(RecordingSession).GetMethod("Enqueue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(session, [item]);
+            Require(entered.Wait(Timeout), "Synthetic writer stall did not start.");
+            var remote = factory.Source("remote", 0); var mic = factory.Source("mic", 0);
+            const int count = 180;
+            clock.Set(Epoch + count * 100000);
+            for (int i = 0; i < count; i++)
+            {
+                remote.Push(Block(Epoch + (ulong)i * 100000, (ulong)i * 480, 480, 100));
+                mic.Push(Block(Epoch + (ulong)i * 100000, (ulong)i * 480, 480, 200));
+            }
+            Wait(() => remote.StopCalls > 0 || mic.StopCalls > 0 || (remote.Emitted == count && mic.Emitted == count), "Stalled streams did not drain.");
+            release.Set();
+            var result = Await(session.StopAsync());
+            var recovered = M1Recovery.Read(directory);
+            Require(result.StorageComplete && recovered.IsCleanEnd && recovered.Capture.Tracks.Count == 2 &&
+                recovered.Capture.Tracks.All(t => t.FrameCount == count * 480), "A short writer stall lost verified audio.");
+        }
+        finally { release.Set(); Await(session.DisposeAsync().AsTask()); }
+    }
+
     private static void Lifecycle(string directory)
     {
         var clock = new TestClock();

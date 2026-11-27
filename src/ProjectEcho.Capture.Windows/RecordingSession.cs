@@ -15,7 +15,8 @@ public sealed class RecordingSession : IAsyncDisposable
     private readonly ConcurrentQueue<Control> controls = new();
     private readonly object controlGate = new();
     private readonly Dictionary<string, Control> submittedControls = new(StringComparer.Ordinal);
-    private readonly BlockingCollection<Write> writes = new(256);
+    private const long MaximumQueuedPcmBytes = 32L * 1024 * 1024;
+    private readonly BlockingCollection<Write> writes = new();
     private readonly AutoResetEvent wake = new(false);
     private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<RecordingResult> completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -557,6 +558,16 @@ public sealed class RecordingSession : IAsyncDisposable
         for (int i = 0; i < limit; i++)
         {
             if (writerError is not null) throw new IOException("停止读取新PCM：写盘失败。", writerError);
+            // Leave room for one maximum-sized native packet before taking it from WASAPI.
+            // A live source must return to servicing controls rather than wait for the disk.
+            if (Interlocked.Read(ref queuedBytes) > MaximumQueuedPcmBytes - CapturePacketScratch.MaximumBytes)
+            {
+                if (cutoff is null) return;
+                PublishPending(source, cutoff.Value, true);
+                SpinWait.SpinUntil(() => writerError is not null ||
+                    Interlocked.Read(ref queuedBytes) <= MaximumQueuedPcmBytes - CapturePacketScratch.MaximumBytes);
+                if (writerError is not null) throw new IOException("写盘失败。", writerError);
+            }
             var block = source.Source.Read(epoch, cutoff);
             if (block is null) return;
             source.Discarded += block.DiscardedFrames;
@@ -571,7 +582,7 @@ public sealed class RecordingSession : IAsyncDisposable
             source.LastPacketAt = now(); source.LastSilent = (block.Flags & 2) != 0;
             block = RemoveInactivePrefix(source, block);
             if (block.Pcm.Length == 0) continue;
-            if (Interlocked.Add(ref queuedBytes, block.Pcm.Length) > 32L * 1024 * 1024)
+            if (Interlocked.Add(ref queuedBytes, block.Pcm.Length) > MaximumQueuedPcmBytes)
             {
                 Interlocked.Add(ref queuedBytes, -block.Pcm.Length); Array.Clear(block.Pcm);
                 throw new IOException("PCM积压超过32MiB；安全停止而非静默丢弃。");
@@ -657,20 +668,22 @@ public sealed class RecordingSession : IAsyncDisposable
                 return; // Do not persist a frame until its end is known to precede this capture-thread instant.
             }
             if (keep > 0 && autoStopMonitor is not null) ObserveAutomaticEndActivity(source, block, keep);
-            source.Pending.Dequeue();
             byte[] pcm = block.Pcm;
+            if (keep == 0) { source.Discarded += block.FrameCount; source.Pending.Dequeue(); Clear(pcm); continue; }
             if (keep != block.FrameCount)
             {
                 source.Discarded += block.FrameCount - keep;
                 var prefix = pcm.AsSpan(0, keep * source.Source.Format.BlockAlign).ToArray();
-                Clear(pcm); pcm = prefix; Interlocked.Add(ref queuedBytes, pcm.Length);
+                pcm = prefix; Interlocked.Add(ref queuedBytes, pcm.Length);
             }
-            if (keep == 0) { Clear(pcm); continue; }
             var packet = new CapturedPacket(source.Frames, keep, block.RawFrameCount, block.DevicePosition,
                 block.QpcPosition100ns, block.Flags, true, block.DevicePositionValid, block.RetainedFrameOffset);
             source.Peak = Peak(pcm, source.Source.Format);
             source.ObservedSound |= source.Peak > .0001f;
-            Enqueue(new(store => store.WritePacket(source.SegmentId, pcm, packet), pcm));
+            try { Enqueue(new(store => store.WritePacket(source.SegmentId, pcm, packet), pcm)); }
+            catch { if (!ReferenceEquals(pcm, block.Pcm)) Clear(pcm); throw; }
+            source.Pending.Dequeue();
+            if (!ReferenceEquals(pcm, block.Pcm)) Clear(block.Pcm);
             source.Frames += keep;
             if (source.Source.Id == "remote") Interlocked.Add(ref remoteFrames, keep);
             else Interlocked.Add(ref micFrames, keep);
@@ -797,7 +810,7 @@ public sealed class RecordingSession : IAsyncDisposable
     private void Enqueue(Write item)
     {
         if (writerError is not null || writes.IsAddingCompleted || !writes.TryAdd(item))
-        { Clear(item.Pcm); throw new IOException("录音写盘队列不可用；未静默丢弃。"); }
+            throw new IOException("录音写盘队列不可用；未静默丢弃。");
     }
     private void Clear(byte[]? pcm)
     {
