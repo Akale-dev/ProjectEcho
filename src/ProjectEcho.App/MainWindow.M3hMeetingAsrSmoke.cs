@@ -28,6 +28,26 @@ public partial class MainWindow
         var initial = new WhisperConfiguration(executable, model, ModelName: "synthetic-model", ModelLicenseAcknowledged: true);
         MeetingWhisperSettingsStore.SaveDefaults(WhisperConfigurationPath, initial, AppContext.BaseDirectory);
         LoadWhisperConfiguration();
+        string savedRecording = Path.Combine(RecordingsRoot, "saved-recording");
+        recordingLogDirectory = savedRecording;
+        var saveSnapshot = PrepareNewMeetingWhisperDefaults();
+        int snapshots = 0;
+        bool early = false;
+        pendingMeetingWhisperDefaults = path =>
+        {
+            if (path != savedRecording || !File.Exists(Path.Combine(path, "meeting.json"))) { early = true; return; }
+            saveSnapshot(path); snapshots++;
+        };
+        state = ProjectEcho.Core.SessionState.Recording;
+        HandleHostEvent(new(1, "", "", "started"));
+        Need(!early && snapshots == 0, "Whisper snapshot attempted at the started event.");
+        WriteCloseFixture(savedRecording);
+        host = new CaptureHostClient();
+        HandleHostEvent(new(1, "", "", "recording_saved", RecordingResult: new(savedRecording,
+            Path.Combine(savedRecording, "meeting.json"), true, 2000000, [])));
+        await backgroundWork.WaitAsync(token);
+        Need(snapshots == 1 && pendingMeetingWhisperDefaults is null, "Saved recording lost its start-time defaults.");
+        await host.DisposeAsync(); host = null;
         string first = Path.Combine(RecordingsRoot, "a"), second = Path.Combine(RecordingsRoot, "b"), older = Path.Combine(RecordingsRoot, "older-unvisited");
         foreach (string directory in new[] { first, second, older }) WriteCloseFixture(directory);
         var originals = Directory.EnumerateFiles(RecordingsRoot, "*", SearchOption.AllDirectories).ToDictionary(path => path, CloseFixtureHash);

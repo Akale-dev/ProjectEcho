@@ -372,8 +372,6 @@ public partial class MainWindow : Window
         switch (value.Kind)
         {
             case "started":
-                if (!isTrial && recordingLogDirectory is { } newMeeting) pendingMeetingWhisperDefaults?.Invoke(newMeeting);
-                pendingMeetingWhisperDefaults = null;
                 starting = false;
                 ConnectionText.Text = UiText.T("捕获连接：CaptureHost 已确认启动");
                 StorageText.Text = isTrial ? UiText.T("保存状态：短试录写入中，尚未收尾") : UiText.T("保存状态：原轨写入中，等待检查点");
@@ -500,6 +498,8 @@ public partial class MainWindow : Window
                     }
                     else
                     {
+                        pendingMeetingWhisperDefaults?.Invoke(recordingResult.SessionDirectory);
+                        pendingMeetingWhisperDefaults = null;
                         MarkRecordingProcessingSaved(recordingResult.SessionDirectory);
                         SelectMeeting(recordingResult.SessionDirectory, loadSavedMix: false);
                         RefreshRecovery_Click(this, new RoutedEventArgs());
