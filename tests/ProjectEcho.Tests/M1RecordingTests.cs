@@ -146,6 +146,35 @@ internal static class M1RecordingTests
         }
     }
 
+    internal static void MicDiskThread(string directory)
+    {
+        var clock = new TestClock(); var factory = new FakeFactory();
+        using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
+        int armed = 0;
+        long Disk(string _)
+        {
+            if (Volatile.Read(ref armed) != 0 && Thread.CurrentThread.Name != "ProjectEcho bounded source validation")
+            { entered.Set(); if (!release.Wait(Timeout)) throw new TimeoutException(); }
+            return 1L << 40;
+        }
+        var session = new RecordingSession(factory, clock.Read, Disk);
+        try
+        {
+            Await(session.StartAsync(Options(directory)));
+            Volatile.Write(ref armed, 1);
+            var microphone = session.ControlAsync("slow-budget", "mic_on", FixedMic);
+            Require(entered.Wait(Timeout), "Late microphone disk query missing.");
+            var remote = factory.Source("remote", 0);
+            clock.Set(Epoch + 100000); remote.Push(Block(Epoch, 0, 480, 100));
+            bool continued = SpinWait.SpinUntil(() => remote.Emitted == 1, TimeSpan.FromMilliseconds(800));
+            Require(continued && !microphone.IsCompleted && (factory.MicOpenCount == 0 || factory.Source("mic", 0).StartCalls == 0),
+                "MicOn disk lookup blocked remote PCM or acknowledged collection too early.");
+            release.Set(); Require(Await(microphone).MicrophoneEnabled, "Validated fixed mic did not start.");
+            Await(session.ControlAsync("off", "mic_off")); Await(session.StopAsync());
+        }
+        finally { release.Set(); Await(session.DisposeAsync().AsTask()); }
+    }
+
     private static void Lifecycle(string directory)
     {
         var clock = new TestClock();

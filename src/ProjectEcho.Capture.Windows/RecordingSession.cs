@@ -371,7 +371,7 @@ public sealed class RecordingSession : IAsyncDisposable
         }
         finally { microphone?.Dispose(); remote?.Dispose(); }
     }
-    private void Open(IRecordingAudioSource source, bool start = true)
+    private void Open(IRecordingAudioSource source, bool start = true, long? preparedSpace = null)
     {
         var live = new Live(source, source.Id + "-" + (++nextSegment))
             { ExcludedPause100ns = recordingClock?.Excluded100ns ?? 0 };
@@ -381,7 +381,7 @@ public sealed class RecordingSession : IAsyncDisposable
         {
         long actualBytesPerSecond = sources.Sum(x => (long)x.Source.Format.SampleRate * x.Source.Format.BlockAlign);
         long actualBudget = checked(actualBytesPerSecond * options.ExpectedMinutes * 60 * 4 + 64L * 1024 * 1024);
-        available = freeBytes(options.Selection.SessionDirectory);
+        available = preparedSpace ?? freeBytes(options.Selection.SessionDirectory);
         if (available < actualBudget)
             throw new IOException("实际协商格式所需原轨及派生文件预算超过磁盘可用空间。");
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -431,12 +431,13 @@ public sealed class RecordingSession : IAsyncDisposable
         lastIteration = now();
     }
 
-    private void BeginMicrophonePreparation(string deviceId)
+    private void BeginMicrophonePreparation(string deviceId, bool checkSpace = false)
     {
         if (microphonePreparation is { HasExited: false })
             throw new InvalidOperationException("上次麦克风初始化尚未退出；不会重复创建或更换设备。");
         microphonePreparationStarted = Stopwatch.GetTimestamp();
-        microphonePreparation = new(() => factory.PrepareMicrophone(deviceId));
+        microphonePreparation = new(() => factory.PrepareMicrophone(deviceId),
+            checkSpace ? () => freeBytes(options.Selection.SessionDirectory) : null);
     }
 
     private void CancelPendingMicrophone(string reason)
@@ -461,6 +462,7 @@ public sealed class RecordingSession : IAsyncDisposable
             return;
         }
         if (!microphonePreparation!.TryTake(out var prepared, out var failure)) return;
+        long? preparedSpace = microphonePreparation.AvailableBytes;
         microphonePreparation = null; pendingMicrophoneControl = null;
         using (prepared)
         {
@@ -468,7 +470,7 @@ public sealed class RecordingSession : IAsyncDisposable
             {
                 if (failure is not null) throw new IOException("麦克风初始化失败：" + failure.Message, failure);
                 if (Volatile.Read(ref stopping) != 0) throw new OperationCanceledException("会话已停止，麦克风未启动。");
-                Open(prepared!.CompleteOnCaptureThread());
+                Open(prepared!.CompleteOnCaptureThread(), preparedSpace: preparedSpace);
                 fixedMicrophoneDeviceId ??= control.DeviceId;
                 micEnabled = true; micFault = "";
                 AcknowledgeControl(control);
@@ -521,7 +523,7 @@ public sealed class RecordingSession : IAsyncDisposable
                         throw new InvalidOperationException("仅允许本场明确选定的固定麦克风；不会替换设备。");
                     if (!micEnabled)
                     {
-                        BeginMicrophonePreparation(control.DeviceId);
+                        BeginMicrophonePreparation(control.DeviceId, checkSpace: true);
                         // Initial MicOff/null is not a permanent prohibition: the first
                         // explicit MicOn selects the exact device. A failed open does not
                         // commit the selection, and later toggles/resumes never replace it.

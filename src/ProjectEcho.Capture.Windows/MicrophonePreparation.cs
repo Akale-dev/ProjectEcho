@@ -9,13 +9,16 @@ internal sealed class MicrophonePreparation
 {
     private readonly object gate = new();
     private readonly Func<IPreparedRecordingSource> prepare;
+    private readonly Func<long>? checkSpace;
+    internal long? AvailableBytes { get; private set; }
     private bool cancelled, ready, taken, exited;
     private IPreparedRecordingSource? prepared;
     private Exception? error;
 
-    internal MicrophonePreparation(Func<IPreparedRecordingSource> prepare)
+    internal MicrophonePreparation(Func<IPreparedRecordingSource> prepare, Func<long>? checkSpace = null)
     {
         this.prepare = prepare;
+        this.checkSpace = checkSpace;
         var thread = new Thread(Run) { IsBackground = true, Name = "ProjectEcho microphone preparation" };
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
@@ -45,7 +48,7 @@ internal sealed class MicrophonePreparation
         try
         {
             Exception? failure = null;
-            try { owned = prepare(); }
+            try { owned = prepare(); AvailableBytes = checkSpace?.Invoke(); }
             catch (Exception ex) { failure = ex; }
             lock (gate)
             {

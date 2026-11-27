@@ -46,6 +46,7 @@ internal static partial class M31ReviewTests
         Test(24, "the synthetic ASR child exits when its owner dies", () => M3WhisperTests.OwnerExit(output));
         Test(24, "model hash reuse detects same-size rewrites with restored write time", () => M3WhisperTests.ModelHashReuse(output));
         Test(28, "unchanged search revisions are reused and backdated source changes are detected", () => SearchReuse(output));
+        Test(30, "a slow MicOn disk probe cannot stall the already active remote track", () => M1RecordingTests.MicDiskThread(Path.Combine(output, "mic-disk-thread")));
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 
