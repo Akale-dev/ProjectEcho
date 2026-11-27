@@ -46,8 +46,9 @@ public partial class MainWindow
         bool live = starting || state is SessionState.Recording or SessionState.Paused or SessionState.Stopping;
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         LiveControlsPanel.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        DiscardRecordingButton.Visibility = live && !isTrial ? Visibility.Visible : Visibility.Collapsed;
         RecorderStateText.Text = StateDescription();
-        recordingClockTimer.IsEnabled = interpolateRecordingClock && state == SessionState.Recording && !starting && pausedRecordingElapsedUs is null;
+        FollowRenderedFrames(interpolateRecordingClock && state == SessionState.Recording && !starting && pausedRecordingElapsedUs is null);
         RefreshRecordingClock();
         RecordingTimerText.SetResourceReference(TextBlock.ForegroundProperty, live || elapsedUs > 0 ? "TextBrush" : "ControlBorderBrush");
         if (live || elapsedUs > 0) RecordingTimerFraction.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "FaintBrush");
@@ -57,22 +58,42 @@ public partial class MainWindow
             state == SessionState.Recording && !starting ? "AccentBrush" : live ? "WarnBrush" : "FaintBrush");
     }
 
-    // Display clock. The capture host reports the recording time about five times a second. Between two
-    // reports the display advances on the local clock so the hundredths run smoothly: never more than
-    // 400 ms past the last report, never backwards while running, and not at all while starting, paused,
-    // stopping or saved, when the host's value is shown as is. Stored times always come from the host.
-    private readonly System.Windows.Threading.DispatcherTimer recordingClockTimer =
-        new(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
-    private bool interpolateRecordingClock;
-    private long clockReportedUs = -1, clockReportedAt, clockShownUs;
+    // Display clock. The capture host reports the recording time about five times a second. While the
+    // recording runs, the display follows a local clock that is redrawn on every rendered frame and is
+    // steered towards each report: a small difference is absorbed gradually so the digits never stall or
+    // jump, a large one (resume, a stalled host) is taken as is. The display never runs more than 400 ms
+    // past the last report and never backwards while running. While starting, paused, stopping or saved
+    // the host's value is shown unchanged. Stored durations and timestamps always come from the host.
+    private bool interpolateRecordingClock, clockFollowsFrames, clockRunning;
+    private long clockReportedUs = -1, clockShownUs, clockLocalUs, clockLocalAt;
+
+    private void FollowRenderedFrames(bool follow)
+    {
+        if (follow == clockFollowsFrames) return;
+        clockFollowsFrames = follow;
+        if (follow) CompositionTarget.Rendering += RecordingClock_Frame;
+        else CompositionTarget.Rendering -= RecordingClock_Frame;
+    }
+
+    private void RecordingClock_Frame(object? sender, EventArgs e) => RefreshRecordingClock();
 
     private long DisplayedElapsedUs()
     {
-        if (elapsedUs != clockReportedUs) { clockReportedUs = elapsedUs; clockReportedAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool reported = elapsedUs != clockReportedUs;
+        clockReportedUs = elapsedUs;
         bool running = interpolateRecordingClock && state == SessionState.Recording && !starting && pausedRecordingElapsedUs is null && elapsedUs > 0;
-        if (!running) return clockShownUs = elapsedUs;
-        long target = elapsedUs + Math.Min(400_000, (long)System.Diagnostics.Stopwatch.GetElapsedTime(clockReportedAt).TotalMicroseconds);
-        return clockShownUs = clockShownUs > elapsedUs + 400_000 ? target : Math.Max(clockShownUs, target);
+        if (!running) { clockRunning = false; return clockShownUs = elapsedUs; }
+        long local = clockLocalUs + (long)System.Diagnostics.Stopwatch.GetElapsedTime(clockLocalAt, now).TotalMicroseconds;
+        if (!clockRunning) { clockRunning = true; local = elapsedUs; clockLocalUs = local; clockLocalAt = now; }
+        else if (reported)
+        {
+            long difference = elapsedUs - local;
+            local = Math.Abs(difference) > 250_000 ? elapsedUs : local + difference / 5;
+            clockLocalUs = local; clockLocalAt = now;
+        }
+        long limit = elapsedUs + 400_000, target = Math.Min(local, limit);
+        return clockShownUs = clockShownUs > limit ? target : Math.Max(clockShownUs, target);
     }
 
     private string RecordingTimerDisplay => RecordingTimerMain.Text + RecordingTimerFraction.Text;
@@ -287,8 +308,7 @@ public partial class MainWindow
         ApplyVisualTheme();
         SystemParameters.StaticPropertyChanged += OnSystemVisualSettingsChanged;
         Closed += (_, _) => SystemParameters.StaticPropertyChanged -= OnSystemVisualSettingsChanged;
-        recordingClockTimer.Tick += (_, _) => RefreshRecordingClock();
-        Closed += (_, _) => recordingClockTimer.Stop();
+        Closed += (_, _) => FollowRenderedFrames(false);
     }
 
     private void OnSystemVisualSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

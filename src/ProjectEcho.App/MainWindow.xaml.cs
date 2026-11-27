@@ -159,6 +159,7 @@ public partial class MainWindow : Window
         UpdateAutoStopControls(selectionEditable);
         StartButton.IsEnabled = selectionEditable && DataRootAvailable;
         StopButton.IsEnabled = state is SessionState.Recording or SessionState.Paused;
+        DiscardRecordingButton.IsEnabled = StopButton.IsEnabled && !isTrial && !starting;
         var canControl = !WindowCloseRequested && !isTrial && !starting && pendingControl is null && state is (SessionState.Recording or SessionState.Paused);
         PauseButton.IsEnabled = canControl;
         PauseButton.Content = pendingControl == "pause" ? UiText.T("正在暂停…") : pendingControl == "resume" ? UiText.T("正在恢复…") : state == SessionState.Paused ? UiText.T("恢复录音") : UiText.T("暂停");
@@ -272,6 +273,7 @@ public partial class MainWindow : Window
         mixedPath = null;
         selectedMeetingDirectory = null;
         returnMeetingDirectory = null;
+        discardRecordingRequested = false;
         currentMix = null;
         SelectedMeetingText.Text = UiText.T("本场录音保存后将自动生成完整混音。");
         ConnectionText.Text = UiText.T("捕获连接：正在启动 CaptureHost");
@@ -460,10 +462,19 @@ public partial class MainWindow : Window
                         UiText.F($"\n目录：{recordingResult.SessionDirectory}\n") +
                         string.Join(Environment.NewLine, recordingResult.Warnings) +
                         UiText.T("\n原轨保存结束；后台混音不阻止开始下一场。"));
-                    MarkRecordingProcessingSaved(recordingResult.SessionDirectory);
-                    SelectMeeting(recordingResult.SessionDirectory, loadSavedMix: false);
-                    RefreshRecovery_Click(this, new RoutedEventArgs());
-                    if (!closeAfterSave) QueueMix(recordingResult.SessionDirectory);
+                    bool discard = discardRecordingRequested;
+                    discardRecordingRequested = false;
+                    if (discard && await DiscardSavedRecordingAsync(recordingResult.SessionDirectory))
+                    {
+                        if (libraryRead) RefreshRecovery_Click(this, new RoutedEventArgs());
+                    }
+                    else
+                    {
+                        MarkRecordingProcessingSaved(recordingResult.SessionDirectory);
+                        SelectMeeting(recordingResult.SessionDirectory, loadSavedMix: false);
+                        RefreshRecovery_Click(this, new RoutedEventArgs());
+                        if (!closeAfterSave && !discard) QueueMix(recordingResult.SessionDirectory);
+                    }
                 }
                 ConnectionText.Text = UiText.T("捕获连接：CaptureHost 已退出");
                 recordingLogDirectory = null;
@@ -660,6 +671,42 @@ public partial class MainWindow : Window
         {
             // Never turn a failed send into a successful privacy acknowledgement.
             SetStatus(UiText.F($"{ControlDescription(command)}请求未确认：{ex.Message}\n状态尚未改变；可停止整场录音。请等待 Host 停采/保存结果。"));
+        }
+    }
+
+    // Discard: the recording is stopped and saved exactly like any other, so nothing is cut off or half written,
+    // and the saved meeting is then moved out of the library into DeletedMeetings instead of being opened and mixed.
+    private bool discardRecordingRequested;
+    private Func<bool>? discardConfirmationOverride;
+
+    private void DiscardRecording_Click(object sender, RoutedEventArgs e)
+    {
+        if (isTrial || starting || state is not (SessionState.Recording or SessionState.Paused)) return;
+        bool confirmed = discardConfirmationOverride?.Invoke() ?? AppDialog.Confirm(this, UiText.T("放弃这次录音？"),
+            UiText.T("已录的内容不会进入会议库，会移到数据目录内的 DeletedMeetings。"), UiText.T("放弃录音"), UiText.T("继续录音"), destructive: true);
+        // The session may have ended by itself while the question was open.
+        if (!confirmed || state is not (SessionState.Recording or SessionState.Paused)) return;
+        discardRecordingRequested = true;
+        Stop_Click(this, e);
+    }
+
+    private async Task<bool> DiscardSavedRecordingAsync(string directory)
+    {
+        string root = dataRoot;
+        recordingLogDirectory = null; pendingRecordingLog.Clear();
+        ClearRecordingProcessing();
+        try
+        {
+            string moved = await Task.Run(() => new ProjectEcho.Core.Library.MeetingLibraryIndex(root).MoveToTrash(directory));
+            state = SessionState.Idle; elapsedUs = 0; pausedRecordingElapsedUs = null; mixedPath = null; currentMix = null;
+            StorageText.Text = UiText.T("保存状态：尚未创建本次录音");
+            SetStatus(UiText.T("已放弃这次录音，没有加入会议库。") + "\n" + moved);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetStatus(UiText.T("没能移走放弃的录音，它仍保存在会议库里：") + ex.Message);
+            return false;
         }
     }
 

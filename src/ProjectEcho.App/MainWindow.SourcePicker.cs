@@ -129,11 +129,10 @@ public partial class MainWindow
         if (!SourceBox.IsEnabled) return;
         string query = SourceSearchBox.Text.Trim();
         if (!evenWhenEmpty && query.Length == 0) return;
-        var listed = new HashSet<int>((SourceBox.ItemsSource as IEnumerable<ProcessSource> ?? []).Select(source => source.Root.ProcessId));
-        var matches = runningApplications.Where(application => !listed.Contains(application.Root.ProcessId) && (query.Length == 0 ||
+        var matches = runningApplications.Where(application => query.Length == 0 ||
             application.Root.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             application.WindowTitle.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            application.Root.ProcessId.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal))).ToArray();
+            application.Root.ProcessId.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal)).ToArray();
         SourceAppsBox.ItemsSource = matches;
         SourceAppsEmptyText.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SourceAppsPopup.IsOpen = evenWhenEmpty || matches.Length > 0;

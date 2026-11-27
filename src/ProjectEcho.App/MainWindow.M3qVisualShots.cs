@@ -21,6 +21,7 @@ public partial class MainWindow
         dataRoot = Path.Combine(evidence, "synthetic-data"); Directory.CreateDirectory(dataRoot); DataRootText.Text = dataRoot;
         var images = new List<string>();
         bool checkBoxHadKeyboardFocus = false;
+        object? clockCadence = null;
         var view = transcriptionView!;
         static ProcessIdentity Identity(int pid, string name) => new(pid, 1, @"C:\Synthetic\" + name + ".exe", name);
         var sources = new[]
@@ -82,11 +83,23 @@ public partial class MainWindow
             }
             useDarkTheme = false; ApplyVisualTheme();
 
-            // Search drop-down: every other running application, filtered by the query; picking one adds it to the list and selects it.
+            // "Choose a microphone first" is a hint: it leaves once the user turns to another choice, without the microphone being picked.
+            MicBox.SelectedIndex = -1; SetMicrophoneRequested(false); ShowMissingMicrophone(); await RenderAsync();
+            Need(HasValidationIssue(MicBox) && RecordingValidationText.IsVisible, "The missing-microphone hint was not shown.");
+            SourceBox.SelectedIndex = 1; await RenderAsync();
+            Need(!HasValidationIssue(MicBox) && !RecordingValidationText.IsVisible && !microphoneRequested && MicBox.SelectedIndex == -1,
+                "Choosing another source left the missing-microphone hint on screen, or changed the microphone.");
+            MicBox.SelectedIndex = 0;
+
+            // Search drop-down: every running application, including the ones already listed; picking one selects it, adding it when needed.
             SourceBox.SelectedIndex = -1; await ShowSourceApplicationsAsync(evenWhenEmpty: true); await RenderAsync();
-            Need(SourceAppsPopup.IsOpen && SourceAppsBox.Items.Cast<ApplicationCandidate>().Select(item => item.Root.Name).SequenceEqual(["notepad", "obs64", "PotPlayerMini64"]),
-                "The drop-down does not offer exactly the running applications that are not in the list yet.");
+            Need(SourceAppsPopup.IsOpen && SourceAppsBox.Items.Cast<ApplicationCandidate>().Select(item => item.Root.Name).SequenceEqual(["ms-teams", "chrome", "notepad", "obs64", "PotPlayerMini64"]),
+                "The drop-down does not offer every running application, browsers and meeting clients included.");
             await SaveElementAsync("27-source-apps-dropdown-light.png", (FrameworkElement)SourceAppsPopup.Child);
+            PickSourceApplication(applications[1]); await RenderAsync();
+            Need(SourceBox.Items.Count == 5 && pinnedSources.Count == 0 && SourceBox.SelectedItem is ProcessSource { EndpointName: "耳机 (Synthetic Link)" } listedChrome && listedChrome.Root.ProcessId == 6120,
+                "Picking an application that is already listed did not simply select its row.");
+            SourceBox.SelectedIndex = -1;
             SourceAppsPopup.IsOpen = false;
             SourceSearchBox.Text = "obs"; await Task.Delay(60, token); await RenderAsync();
             Need(SourceAppsPopup.IsOpen && SourceAppsBox.Items.Count == 1 && SourceBox.Items.Count == 0 && !SourceEmptyText.IsVisible,
@@ -119,15 +132,44 @@ public partial class MainWindow
             interpolateRecordingClock = true; state = SessionState.Recording; elapsedUs = 5_000_000; UpdateControls();
             await Task.Delay(150, token); RefreshRecordingClock();
             long advanced = clockShownUs;
-            Need(recordingClockTimer.IsEnabled && advanced is > 5_000_000 and <= 5_400_000 && RecordingTimerDisplay.StartsWith("00:00:05.", StringComparison.Ordinal) &&
+            Need(clockFollowsFrames && advanced is > 5_000_000 and <= 5_400_000 && RecordingTimerDisplay.StartsWith("00:00:05.", StringComparison.Ordinal) &&
                 RecordingTimerDisplay != "00:00:05.00", "The clock did not advance between two host reports.");
             await Task.Delay(600, token); RefreshRecordingClock();
             Need(clockShownUs == 5_400_000 && RecordingTimerDisplay == "00:00:05.40", "The clock ran more than 400 ms past the last host report.");
             elapsedUs = 5_200_000; RefreshRecordingClock();
             Need(clockShownUs is >= 5_400_000 and <= 5_600_000, "A host report older than the display moved the running clock backwards.");
             state = SessionState.Paused; pausedRecordingElapsedUs = elapsedUs = 5_210_000; UpdateControls();
-            Need(!recordingClockTimer.IsEnabled && RecordingTimerDisplay == "00:00:05.21" && SessionStateText.Text.EndsWith("00:00:05", StringComparison.Ordinal),
+            Need(!clockFollowsFrames && RecordingTimerDisplay == "00:00:05.21" && SessionStateText.Text.EndsWith("00:00:05", StringComparison.Ordinal),
                 "A paused clock does not show the host's boundary, or the toolbar capsule does not show whole seconds.");
+            // Cadence of the running clock under health reports five times a second, as the host sends them.
+            pausedRecordingElapsedUs = null; state = SessionState.Recording; elapsedUs = 0; UpdateControls();
+            var cadenceClock = System.Diagnostics.Stopwatch.StartNew();
+            var frames = new List<(double At, long Shown)>();
+            EventHandler onFrame = (_, _) => frames.Add((cadenceClock.Elapsed.TotalMilliseconds, clockShownUs));
+            var reports = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(200) };
+            double reportCost = 0; int reportCount = 0;
+            reports.Tick += (_, _) =>
+            {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                HandleHostEvent(new(1, "synthetic-clock", "health", "health", Health: new(
+                    60_000_000 + (long)cadenceClock.Elapsed.TotalMicroseconds, false, false, 0.3f, 0, 1_000, 0, "已观察到声音", "关闭 · 不采集", 0, 1_000_000_000)));
+                reportCost += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds; reportCount++;
+            };
+            System.Windows.Media.CompositionTarget.Rendering += onFrame; reports.Start();
+            await Task.Delay(3200, token);
+            reports.Stop(); System.Windows.Media.CompositionTarget.Rendering -= onFrame;
+            var moving = frames.Where(frame => frame.Shown > 60_000_000).ToArray();
+            var gaps = moving.Zip(moving.Skip(1), (a, b) => b.At - a.At).ToArray();
+            var steps = moving.Zip(moving.Skip(1), (a, b) => (b.Shown - a.Shown) / 1000d).ToArray();
+            clockCadence = new
+            {
+                Frames = moving.Length, AverageFrameMs = Math.Round(gaps.DefaultIfEmpty().Average(), 1), LongestFrameMs = Math.Round(gaps.DefaultIfEmpty().Max(), 1),
+                FramesOver50Ms = gaps.Count(gap => gap > 50), FramesWithoutAdvance = steps.Count(step => step <= 0),
+                LargestStepMs = Math.Round(steps.DefaultIfEmpty().Max(), 1), AverageReportHandlingMs = Math.Round(reportCost / Math.Max(1, reportCount), 2), Reports = reportCount
+            };
+            // Smooth means: the shown time moves on nearly every frame, in steps of about one frame.
+            Need(moving.Length > 60 && steps.Count(step => step <= 0) <= moving.Length / 5 && steps.DefaultIfEmpty().Max() <= 90,
+                $"The running clock does not advance frame by frame: {moving.Length} frames, {steps.Count(step => step <= 0)} without advance, largest step {steps.DefaultIfEmpty().Max():F1} ms.");
             interpolateRecordingClock = false; pausedRecordingElapsedUs = null; state = SessionState.Idle; elapsedUs = 0; UpdateControls();
 
             // Meter lines say what the state is; attention-worthy notes stay, the rest is left to warnings and the log.
@@ -147,6 +189,17 @@ public partial class MainWindow
             bool Defensive() => M3dVisualChildren<System.Windows.Controls.TextBlock>(RecordingStateCard).Concat(M3dVisualChildren<System.Windows.Controls.TextBlock>(RecordingSourceCard))
                 .Where(text => text.IsVisible).Any(text => text.Text.Contains("不采集") || text.Text.Contains("不等于") || text.Text.Contains("不代表") || text.Text.Contains("不保存"));
             Need(RecordingTimerDisplay == "00:24:17.00" && !Defensive(), "The live recording page still shows wording about what a state does not do.");
+            // Pause/resume and bookmark have one width; discard is offered apart from them and does nothing without confirmation.
+            foreach (var (width, height) in new[] { (1280d, 720d), (MinWidth, MinHeight) })
+            {
+                Width = width; Height = height; await RenderAsync();
+                Need(Math.Abs(PauseButton.ActualWidth - BookmarkButton.ActualWidth) < 0.6 && StopButton.ActualWidth > PauseButton.ActualWidth &&
+                    DiscardRecordingButton.IsVisible && DiscardRecordingButton.IsEnabled, $"Live controls are uneven or discard is missing at {width}x{height}: pause {PauseButton.ActualWidth:F1}, bookmark {BookmarkButton.ActualWidth:F1}, stop {StopButton.ActualWidth:F1}, discard visible {DiscardRecordingButton.IsVisible} enabled {DiscardRecordingButton.IsEnabled}.");
+            }
+            Width = 1280; Height = 720; await RenderAsync();
+            discardConfirmationOverride = () => false; DiscardRecording_Click(DiscardRecordingButton, new RoutedEventArgs());
+            Need(state == SessionState.Recording && !discardRecordingRequested, "Declining the discard question still stopped or flagged the recording.");
+            discardConfirmationOverride = null;
             state = SessionState.Paused; UpdateControls(); ShowPausedCaptureHealth(); await RenderAsync(); Save("05-record-paused-light.png");
             Need(RecorderStateText.Text == "已暂停" && RemoteHealth.Text == "已暂停" && MicStateText.Text == "已暂停" && !Defensive(),
                 "The paused recording page still shows wording about what a state does not do.");
@@ -222,6 +275,12 @@ public partial class MainWindow
             Need(FiledTitleBox.Text == longTitle && FiledNotesBox.Text == notes && FiledNotesBox.IsVisible &&
                 FiledTitleBox.ActualWidth > FiledProjectBox.ActualWidth * 1.5, "The title does not own a full row, or the saved notes were not shown.");
             NavigateTo(5); await RenderAsync(); Save("13-replay-list-light.png");
+            // The play mark's centre of mass sits on the centre of its round button.
+            var playMark = (System.Windows.Shapes.Path)PlaybackButton.Content;
+            Rect markBox = playMark.TransformToAncestor(PlaybackButton).TransformBounds(new Rect(playMark.RenderSize));
+            Rect drawn = playMark.RenderedGeometry.Bounds;
+            double massCentre = markBox.Left + drawn.Left + drawn.Width / 3;
+            Need(Math.Abs(massCentre - PlaybackButton.ActualWidth / 2) <= 0.8, $"The play triangle is off centre: {massCentre:F2} in a {PlaybackButton.ActualWidth:F0} wide button.");
             NavigateTo(4); await RenderAsync(); Save("14-settings-light.png");
             useDarkTheme = true; ApplyVisualTheme(); await RenderAsync(); Save("15-settings-dark.png");
 
@@ -274,12 +333,33 @@ public partial class MainWindow
             await SaveDialogAsync("25-dialog-unsaved-dark.png", AppDialog.Preview(this, UiText.F($"还有 {2} 个字幕版本的修改未保存"), UiText.T("关闭后这些修改会丢失。"),
                 UiText.T("放弃并关闭"), UiText.T("返回"), destructive: true));
             useDarkTheme = false; ApplyVisualTheme();
+            // Filter sheet and meeting menu in the app's own style; previews only.
+            await SaveDialogAsync("29-library-filter-light.png", new LibraryFilterWindow(new(), ["项目 A", "客户"]) { Owner = this });
+            useDarkTheme = true; ApplyVisualTheme();
+            await SaveDialogAsync("30-library-filter-dark.png", new LibraryFilterWindow(new(Project: "客户", MinDurationMs: 1_800_000, MaxDurationMs: 5_400_000), ["项目 A", "客户"]) { Owner = this });
+            useDarkTheme = false; ApplyVisualTheme();
+            NavigateTo(1); await RenderAsync();
+            var menuRow = (System.Windows.Controls.ListBoxItem)RecoveryBox.ItemContainerGenerator.ContainerFromItem(RecoveryBox.Items.Cast<RecordingDirectory>().First());
+            var menuAnchor = M3dVisualChildren<System.Windows.Controls.Button>(menuRow).Last();
+            MeetingMenu_Click(menuAnchor, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); await RenderAsync(); await Task.Delay(120, token); await RenderAsync();
+            await SaveElementAsync("31-meeting-menu-light.png", menuAnchor.ContextMenu);
+            menuAnchor.ContextMenu.IsOpen = false;
+
+            // Discarding a saved recording moves it out of the library into DeletedMeetings and returns to the idle state.
+            string discardedMeeting = Path.Combine(RecordingsRoot, "synthetic-discarded-meeting");
+            WriteCloseFixture(discardedMeeting);
+            state = SessionState.Saved; elapsedUs = 2_000_000;
+            Need(await DiscardSavedRecordingAsync(discardedMeeting) && !Directory.Exists(discardedMeeting) && state == SessionState.Idle && elapsedUs == 0 &&
+                Directory.EnumerateDirectories(Path.Combine(dataRoot, "DeletedMeetings"), "synthetic-discarded-meeting", SearchOption.AllDirectories).Count() == 1,
+                "A discarded recording stayed in the library, was not kept in DeletedMeetings, or left a saved state behind: " + StatusBox.Text);
+            UpdateControls();
+
             ChangeLanguage("en", persist: false); NavigateTo(4); await RenderAsync(); Save("26-settings-english-light.png");
             Need(InterfaceLanguageBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: "en" }, "The language pop-up does not follow the active language.");
             ChangeLanguage("zh-CN", persist: false);
             return new { Status = "PASS", Images = images, CaptureStarted = false, MicrophoneCollected = false, PlaybackStarted = false,
                 CheckBoxHadKeyboardFocus = checkBoxHadKeyboardFocus, SubtitleUndoRestoresSavedCue = true, ReturnsToMeetingAfterRecordingPage = true, NotesSavedInFiling = true,
-                SilentMeetingClientListed = true, RunningApplicationPickedFromSearch = true, TabularDigits = true, ClockInterpolatesAtMost400Ms = true, PlainMeterWording = true,
+                SilentMeetingClientListed = true, RunningApplicationPickedFromSearch = true, MicrophoneHintLeavesOnOtherChoice = true, DiscardMovesToDeletedMeetings = true, TabularDigits = true, ClockInterpolatesAtMost400Ms = true, PlainMeterWording = true, ClockCadence = clockCadence,
                 Source = "SYNTHETIC SOURCES / SYNTHETIC TWO-SECOND MEETING / DISPLAY-ONLY RECORDING STATE" };
         }
         finally

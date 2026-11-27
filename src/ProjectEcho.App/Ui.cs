@@ -60,7 +60,7 @@ public static class Ui
 /// </summary>
 public sealed class PeakMeter : RangeBase
 {
-    private const double SegmentGap = 2, HoldSeconds = .9, FallPerSecond = .35;
+    private const double SegmentGap = 2, HoldSeconds = .9, FallPerSecond = .35, HotAbove = .7, ZoneWidth = .2;
     private double peak;
     private long peakHeldUntilTicks, lastTicks;
     private bool rendering;
@@ -131,8 +131,9 @@ public sealed class PeakMeter : RangeBase
         drawing.PushGuidelineSet(guidelines);
         for (int index = 0; index < count; index++)
         {
+            // The value is (dB + 60) / 60: the caution zone starts at -18 dB and the top zone at -6 dB.
             double position = (index + 1d) / count;
-            Brush? brush = index >= lit ? TrackBrush : position > .95 ? ClipBrush : position > .8 ? HotBrush : NormalBrush;
+            Brush? brush = index >= lit ? TrackBrush : position > HotAbove + ZoneWidth ? ClipBrush : position > HotAbove ? HotBrush : NormalBrush;
             if (brush is not null) drawing.DrawRoundedRectangle(brush, null, new Rect(index * pitch, 0, segmentWidth, height), corner, corner);
         }
         if (peak > .004 && PeakBrush is { } marker)

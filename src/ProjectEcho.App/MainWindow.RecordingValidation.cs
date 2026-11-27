@@ -19,6 +19,27 @@ public partial class MainWindow
         };
         foreach (var field in new System.Windows.Controls.Primitives.Selector[] { SourceBox, EndpointBox, MicBox })
             field.SelectionChanged += (_, _) => { ClearValidationIssue(SelectionPanel); RefreshRecordingValidationMessage(); };
+        foreach (var field in new System.Windows.Controls.Primitives.Selector[] { ModeBox, SourceBox, EndpointBox, AutoStopMinutesBox })
+            field.SelectionChanged += (_, _) => { if (!mergingSources) DismissMicrophoneHint(); };
+        // Any click outside the microphone controls moves on from the hint as well.
+        PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!HasValidationIssue(MicBox)) return;
+            for (DependencyObject? element = e.OriginalSource as DependencyObject; element is not null;
+                 element = element is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                     ? System.Windows.Media.VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element))
+                if (ReferenceEquals(element, MicBox) || ReferenceEquals(element, MicControlButton)) return;
+            DismissMicrophoneHint();
+        };
+    }
+
+    // "Choose a microphone first" answers one click on the switch. It is a hint, not a blocked start: once the
+    // user turns to something else it goes away. A start blocked by a requested microphone without a device stays.
+    private void DismissMicrophoneHint()
+    {
+        if (!HasValidationIssue(MicBox) || microphoneRequested) return;
+        ClearValidationIssue(MicBox);
+        RefreshRecordingValidationMessage();
     }
 
     private void RefreshRecordingValidationMessage()

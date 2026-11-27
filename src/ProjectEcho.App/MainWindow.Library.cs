@@ -123,7 +123,7 @@ public partial class MainWindow
     {
         e.Handled = true;
         if (sender is not Button { DataContext: RecordingDirectory entry } button) return;
-        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom, HorizontalOffset = -110, VerticalOffset = 2 };
         var delete = new MenuItem { Header = UiText.T("删除会议…"), IsEnabled = CanDeleteMeeting };
         delete.Click += async (_, _) =>
         {
@@ -180,47 +180,90 @@ internal sealed class LibraryFilterWindow : Window
     internal readonly ComboBox Projects = new(), Sorting = new();
     internal readonly TextBlock Error = new() { TextWrapping = TextWrapping.Wrap };
 
+    // A sheet in the app's own style: no system frame, the owner's theme, fields from the shared control styles.
     internal LibraryFilterWindow(MeetingLibraryQuery query, IReadOnlyList<string> projects)
     {
-        Query = query; Title = UiText.T("筛选和排序会议"); Width = 450; Height = 560;
-        MinWidth = 360; MinHeight = 470; WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ShowInTaskbar = false;
-        SetResourceReference(BackgroundProperty, "CanvasBrush"); SetResourceReference(ForegroundProperty, "TextBrush");
-        var content = new StackPanel { Margin = new Thickness(24) };
-        void Field(string label, UIElement control)
+        Query = query; Title = UiText.T("筛选和排序会议");
+        System.Windows.Automation.AutomationProperties.SetName(this, Title);
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
+        Width = 472; SizeToContent = SizeToContent.Height; UseLayoutRounding = true;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
+        Ui.AdoptTheme(this, null);
+        // The owner is assigned after construction; its brushes are taken when the window is created.
+        SourceInitialized += (_, _) => { if (Owner is { } owner && !Resources.MergedDictionaries.Contains(owner.Resources)) Resources.MergedDictionaries.Add(owner.Resources); };
+        SetResourceReference(ForegroundProperty, "TextBrush");
+
+        var content = new StackPanel();
+        content.Children.Add(new TextBlock { Text = Title, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+        static TextBlock Label(string text)
         {
-            content.Children.Add(new TextBlock { Text = UiText.T(label), Margin = new Thickness(0, 10, 0, 5) });
-            content.Children.Add(control);
+            var label = new TextBlock { Text = UiText.T(text), FontSize = 12, Margin = new Thickness(0, 12, 0, 5) };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+            return label;
         }
+        static Grid Pair(FrameworkElement left, FrameworkElement right)
+        {
+            var pair = new Grid();
+            pair.ColumnDefinitions.Add(new()); pair.ColumnDefinitions.Add(new() { Width = new GridLength(10) }); pair.ColumnDefinitions.Add(new());
+            Grid.SetColumn(right, 2); pair.Children.Add(left); pair.Children.Add(right);
+            return pair;
+        }
+        void Field(string label, UIElement control) { content.Children.Add(Label(label)); content.Children.Add(control); }
+
         From.SelectedDate = query.DateFrom?.LocalDateTime.Date;
         Through.SelectedDate = query.DateToExclusive?.LocalDateTime.AddDays(-1).Date;
-        Field(UiText.T("起始日期（含）"), From); Field(UiText.T("结束日期（含）"), Through);
+        System.Windows.Automation.AutomationProperties.SetName(From, UiText.T("起始日期（含）"));
+        System.Windows.Automation.AutomationProperties.SetName(Through, UiText.T("结束日期（含）"));
+        var fromField = new StackPanel(); fromField.Children.Add(Label("起始日期（含）")); fromField.Children.Add(From);
+        var throughField = new StackPanel(); throughField.Children.Add(Label("结束日期（含）")); throughField.Children.Add(Through);
+        content.Children.Add(Pair(fromField, throughField));
+
         Projects.Items.Add(new ComboBoxItem { Content = UiText.T("所有项目"), Tag = null });
         foreach (string project in projects) Projects.Items.Add(new ComboBoxItem { Content = project, Tag = project });
         Projects.SelectedIndex = 0;
         for (int i = 1; i < Projects.Items.Count; i++)
             if (((ComboBoxItem)Projects.Items[i]).Tag as string == query.Project) Projects.SelectedIndex = i;
-        Field(UiText.T("项目"), Projects);
+        Field("项目", Projects);
+
         Minimum.Text = query.MinDurationMs is { } min ? (min / 60000d).ToString(CultureInfo.CurrentCulture) : "";
         Maximum.Text = query.MaxDurationMs is { } max ? (max / 60000d).ToString(CultureInfo.CurrentCulture) : "";
-        var duration = new Grid(); duration.ColumnDefinitions.Add(new()); duration.ColumnDefinitions.Add(new());
-        Minimum.Margin = new Thickness(0, 0, 8, 0); Grid.SetColumn(Maximum, 1);
         Minimum.ToolTip = UiText.T("最短分钟数，留空不限"); Maximum.ToolTip = UiText.T("最长分钟数，留空不限");
         System.Windows.Automation.AutomationProperties.SetName(Minimum, UiText.T("最短分钟数，留空不限"));
         System.Windows.Automation.AutomationProperties.SetName(Maximum, UiText.T("最长分钟数，留空不限"));
-        duration.Children.Add(Minimum); duration.Children.Add(Maximum); Field(UiText.T("长度（分钟）：最短 / 最长"), duration);
+        // One field height for the whole sheet.
+        foreach (Control field in new Control[] { From, Through, Projects, Sorting, Minimum, Maximum }) field.Height = 32;
+        Minimum.Padding = Maximum.Padding = new Thickness(8, 4, 8, 0);
+        Field("长度（分钟）：最短 / 最长", Pair(Minimum, Maximum));
+
         string[] names = [UiText.T("日期：最新优先"), UiText.T("日期：最早优先"), UiText.T("长度：最长优先"), UiText.T("长度：最短优先"), UiText.T("标题：升序"), UiText.T("项目：升序")];
         foreach (string name in names) Sorting.Items.Add(UiText.T(name));
-        Sorting.SelectedIndex = (int)query.Sort; Field(UiText.T("排序"), Sorting);
-        Error.Margin = new Thickness(0, 10, 0, 5); Error.SetResourceReference(ForegroundProperty, "DangerBrush"); content.Children.Add(Error);
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-        var reset = new Button { Content = UiText.T("重置") };
+        Sorting.SelectedIndex = (int)query.Sort; Field("排序", Sorting);
+
+        Error.Margin = new Thickness(0, 10, 0, 0); Error.FontSize = 12; Error.Visibility = Visibility.Collapsed;
+        Error.SetResourceReference(ForegroundProperty, "DangerTextBrush"); content.Children.Add(Error);
+
+        var reset = new Button { Content = UiText.T("重置"), MinWidth = 76, MinHeight = 30, Margin = new Thickness(0) };
         reset.Click += (_, _) => { Query = new(); DialogResult = true; };
-        var cancel = new Button { Content = UiText.T("取消"), IsCancel = true };
-        var apply = new Button { Content = UiText.T("应用"), IsDefault = true };
-        apply.Click += (_, _) => { try { Query = ReadQuery(); DialogResult = true; } catch (Exception ex) { Error.Text = ex.Message; } };
-        actions.Children.Add(reset); actions.Children.Add(cancel); actions.Children.Add(apply); content.Children.Add(actions);
-        Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var cancel = new Button { Content = UiText.T("取消"), IsCancel = true, MinWidth = 76, MinHeight = 30, Margin = new Thickness(0, 0, 10, 0) };
+        var apply = new Button { Content = UiText.T("应用"), IsDefault = true, MinWidth = 76, MinHeight = 30, Margin = new Thickness(0), BorderThickness = new Thickness(0), FontWeight = FontWeights.SemiBold };
+        apply.SetResourceReference(BackgroundProperty, "AccentBrush"); apply.SetResourceReference(ForegroundProperty, "AccentTextBrush");
+        apply.Click += (_, _) => { try { Query = ReadQuery(); DialogResult = true; } catch (Exception ex) { Error.Text = ex.Message; Error.Visibility = Visibility.Visible; } };
+        var actions = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 18, 0, 0) };
+        DockPanel.SetDock(reset, Dock.Left); DockPanel.SetDock(apply, Dock.Right); DockPanel.SetDock(cancel, Dock.Right);
+        actions.Children.Add(reset); actions.Children.Add(apply); actions.Children.Add(cancel);
+        content.Children.Add(actions);
+
+        var card = new Border
+        {
+            Child = content, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Padding = new Thickness(24, 22, 24, 20),
+            Margin = new Thickness(26, 18, 26, 34), SnapsToDevicePixels = true,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 8, Direction = 270, Opacity = 0.26, Color = Colors.Black }
+        };
+        card.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "ControlBorderBrush");
+        card.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        var root = new Grid(); root.Children.Add(card);
+        Content = root;
     }
 
     internal MeetingLibraryQuery ReadQuery()

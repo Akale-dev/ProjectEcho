@@ -52,6 +52,7 @@
     <Geometry x:Key="IconChevronDown">M 6,9 L 12,15 L 18,9</Geometry>
     <Geometry x:Key="IconChevronRight">M 9,6 L 15,12 L 9,18</Geometry>
     <Geometry x:Key="IconUpDown">M 2,5 L 5,2 L 8,5 M 2,9 L 5,12 L 8,9</Geometry>
+    <Geometry x:Key="IconCalendar">M 5,6 H 19 A 1,1 0 0 1 20,7 V 19 A 1,1 0 0 1 19,20 H 5 A 1,1 0 0 1 4,19 V 7 A 1,1 0 0 1 5,6 M 4,10.5 H 20 M 8,3.5 V 7 M 16,3.5 V 7</Geometry>
     <Geometry x:Key="IconUndo">M 9,14 L 4,9 L 9,4 M 4,9 H 14 A 5.5,5.5 0 0 1 14,20 H 10</Geometry>
     <Geometry x:Key="IconExport">M 12,4 V 15 M 7,11 L 12,16 L 17,11 M 5,20 H 19</Geometry>
     <Geometry x:Key="IconImport">M 12,15 V 4 M 7,8 L 12,3 L 17,8 M 5,20 H 19</Geometry>
@@ -307,6 +308,67 @@
         <ControlTemplate.Triggers>
           <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemChrome" Property="Background" Value="{DynamicResource SoftFillBrush}"/></Trigger>
           <Trigger Property="IsSelected" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <!-- Context menu: rounded panel, rows highlight with the quiet fill. -->
+    <Style TargetType="ContextMenu">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="HasDropShadow" Value="False"/><Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="4" MinWidth="148">
+          <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="MenuItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Padding" Value="10,6,14,6"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+        <Border x:Name="ItemChrome" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemChrome" Property="Background" Value="{DynamicResource SoftFillBrush}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ItemChrome" Property="Opacity" Value="0.42"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="Separator">
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Margin="8,4" Background="{DynamicResource LineBrush}"/></ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <!-- Date field: text with a calendar button. The pop-up calendar itself keeps the system look. -->
+    <Style TargetType="DatePickerTextBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="CaretBrush" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DatePickerTextBox">
+        <Grid>
+          <ContentControl x:Name="PART_Watermark" Focusable="False" IsHitTestVisible="False" Visibility="Collapsed"/>
+          <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+        </Grid>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="DatePicker">
+      <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="8,0,0,0"/>
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DatePicker">
+        <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+          <Grid x:Name="PART_Root">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <DatePickerTextBox x:Name="PART_TextBox" Margin="{TemplateBinding Padding}" BorderThickness="0" VerticalAlignment="Center" Focusable="{Binding Focusable, RelativeSource={RelativeSource TemplatedParent}}"/>
+            <Button x:Name="PART_Button" Grid.Column="1" Style="{StaticResource IconButton}" Width="26" Height="26" Margin="0,0,2,0" Focusable="False">
+              <Path Data="{StaticResource IconCalendar}" Style="{StaticResource Icon}" Width="14" Height="14"/>
+            </Button>
+            <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" VerticalOffset="3" PlacementTarget="{Binding ElementName=Chrome}" StaysOpen="False"/>
+          </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Opacity" Value="0.55"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>

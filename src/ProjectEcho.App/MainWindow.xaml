@@ -365,12 +365,15 @@
                       <StackPanel Orientation="Horizontal"><Ellipse Width="12" Height="12" Fill="#FFFFFF" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="{DynamicResource LocEE92470358800DE8}"/></StackPanel>
                     </Button>
                     <Grid x:Name="LiveControlsPanel" MinHeight="52" Visibility="Collapsed">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="132"/><ColumnDefinition Width="10"/><ColumnDefinition Width="148"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <Button x:Name="PauseButton" Content="{DynamicResource Loc8D12FC0D4EB26021}" Click="Pause_Click" IsEnabled="False" Style="{StaticResource LargeButton}"/>
-                      <Button x:Name="BookmarkButton" Grid.Column="2" Click="Bookmark_Click" IsEnabled="False" Style="{StaticResource LargeButton}">
-                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconFlag}" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,8,0"/><TextBlock Text="{DynamicResource LocE2482D631A26E40B}"/></StackPanel>
-                      </Button>
-                      <Button x:Name="StopButton" Grid.Column="4" Click="Stop_Click" IsEnabled="False" Style="{StaticResource StopButtonStyle}">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="1.4*"/></Grid.ColumnDefinitions>
+                      <!-- A uniform grid gives pause/resume and bookmark exactly the same width at every window size. -->
+                      <UniformGrid Columns="2">
+                        <Button x:Name="PauseButton" Content="{DynamicResource Loc8D12FC0D4EB26021}" Click="Pause_Click" IsEnabled="False" Style="{StaticResource LargeButton}" Margin="0,0,5,0"/>
+                        <Button x:Name="BookmarkButton" Click="Bookmark_Click" IsEnabled="False" Style="{StaticResource LargeButton}" Margin="5,0,0,0">
+                          <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconFlag}" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,8,0"/><TextBlock Text="{DynamicResource LocE2482D631A26E40B}"/></StackPanel>
+                        </Button>
+                      </UniformGrid>
+                      <Button x:Name="StopButton" Grid.Column="2" Click="Stop_Click" IsEnabled="False" Style="{StaticResource StopButtonStyle}">
                         <StackPanel Orientation="Horizontal"><Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="{DynamicResource PrimaryTextBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="{DynamicResource LocDCF59B082865B3CB}"/></StackPanel>
                       </Button>
                     </Grid>
@@ -383,8 +386,9 @@
                       <Button x:Name="ScheduleEditButton" Grid.Column="2" Content="{DynamicResource Loc257BBCC44C839DB4}" Style="{StaticResource LargeButton}" FontWeight="Normal" MinHeight="46"/>
                       <Button x:Name="ScheduleCancelButton" Grid.Column="4" Content="{DynamicResource Loc0AFC4FE3D305CEFB}" Style="{StaticResource LargeButton}" FontWeight="Normal" MinHeight="46"/>
                     </Grid>
-                    <DockPanel Margin="0,10,0,0" LastChildFill="True">
-                      <Button DockPanel.Dock="Right" Content="{DynamicResource LocA748CC074F78DE00}" Tag="4" Click="Navigate_Click" Style="{StaticResource LinkButton}" FontSize="12" MinHeight="20"/>
+                    <DockPanel Margin="0,10,0,0" MinHeight="24" LastChildFill="True">
+                      <Button x:Name="DiscardRecordingButton" DockPanel.Dock="Right" Content="{DynamicResource LocC6CBC442E328BA85}" Click="DiscardRecording_Click" Foreground="{DynamicResource DangerTextBrush}" FontSize="12" MinHeight="24" Height="24" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                      <Button DockPanel.Dock="Right" Content="{DynamicResource LocA748CC074F78DE00}" Tag="4" Click="Navigate_Click" Style="{StaticResource LinkButton}" FontSize="12" MinHeight="20" VerticalAlignment="Center"/>
                       <TextBlock x:Name="StorageText" Text="{DynamicResource LocA751DD12EE53642D}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                     </DockPanel>
                   </StackPanel>
@@ -597,7 +601,7 @@
             <Border x:Name="ReplayPlayerBar" Grid.Row="2" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="22,0,14,0" Height="56">
               <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                  <Button x:Name="PlaybackButton" Click="Playback_Click" IsEnabled="False" Style="{StaticResource PrimaryTransportButton}" ToolTip="{DynamicResource LocC3396195E91CCDD8}" AutomationProperties.Name="{DynamicResource LocC3396195E91CCDD8}"><Path Data="{StaticResource PlayPlaybackGeometry}" Width="13" Height="13" Margin="2,0,0,0" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
+                  <Button x:Name="PlaybackButton" Click="Playback_Click" IsEnabled="False" Style="{StaticResource PrimaryTransportButton}" ToolTip="{DynamicResource LocC3396195E91CCDD8}" AutomationProperties.Name="{DynamicResource LocC3396195E91CCDD8}"><Path Data="{StaticResource PlayPlaybackGeometry}" Width="13" Height="13" Margin="4,0,0,0" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
                   <Button x:Name="PausePlaybackButton" Click="PausePlayback_Click" Style="{StaticResource TransportButton}" Width="30" ToolTip="{DynamicResource Loc17CC2D94EDAE7CFD}" AutomationProperties.Name="{DynamicResource Loc17CC2D94EDAE7CFD}"><Path x:Name="PauseReplayIcon" Data="M 1 0 H 6 V 16 H 1 Z M 10 0 H 15 V 16 H 10 Z" Width="11" Height="11" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
                   <Button x:Name="StopPlaybackButton" Click="StopPlayback_Click" Style="{StaticResource TransportButton}" Width="30" Margin="0,0,10,0" ToolTip="{DynamicResource Loc0493B52724BE910D}" AutomationProperties.Name="{DynamicResource Loc0493B52724BE910D}"><Path Data="M 0 0 H 14 V 14 H 0 Z" Width="10" Height="10" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></Button>
                   <Button x:Name="SkipBack10Button" Tag="-10" Click="SkipPlayback_Click" Style="{StaticResource TransportButton}"><local:SeekPlaybackIcon Seconds="10" Forward="False" Width="24" Height="24"/></Button>
