@@ -17,20 +17,8 @@ public partial class MainWindow
         string first = Path.Combine(RecordingsRoot, "meeting-a"), second = Path.Combine(RecordingsRoot, "meeting-b");
         string empty = Path.Combine(RecordingsRoot, "meeting-empty"), invalid = Path.Combine(RecordingsRoot, "meeting-invalid");
         foreach (string directory in new[] { first, second, empty, invalid }) WriteCloseFixture(directory);
-        // Reuse the actual previous-release synthetic v4 render, never a user recording.
-        DirectoryInfo? workspace = new(projectRoot);
-        while (workspace is not null && !File.Exists(Path.Combine(workspace.FullName, "AGENTS.md"))) workspace = workspace.Parent;
-        if (workspace is null) throw new InvalidOperationException("Run history smoke inside the ProjectEcho workspace.");
-        string oldFixture = Path.Combine(workspace.FullName, ".local", "TestResults", "M3D-EndpointFix", "default-final", "m2-export", "wave-parts");
-        using (var manifest = ReadProcessingJson(Path.Combine(oldFixture, "meeting.json")))
-            if (!manifest.RootElement.GetProperty("isSynthetic").GetBoolean()) throw new InvalidDataException("Legacy fixture must be synthetic.");
-        string legacy = Path.Combine(RecordingsRoot, "meeting-actual-v4");
-        foreach (string file in Directory.EnumerateFiles(oldFixture, "*", SearchOption.AllDirectories))
-        {
-            RejectReparseAncestors(file);
-            string destination = Path.Combine(legacy, Path.GetRelativePath(oldFixture, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!); File.Copy(file, destination);
-        }
+        string legacy = Path.Combine(RecordingsRoot, "meeting-generated-v4");
+        await Task.Run(() => WriteLegacyHistoryFixture(legacy, Path.Combine(dataRoot, "Exports"), token), token);
         var originals = Directory.EnumerateFiles(RecordingsRoot, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, CloseFixtureHash, StringComparer.OrdinalIgnoreCase);
         RefreshRecovery_Click(this, new RoutedEventArgs());
@@ -124,7 +112,7 @@ public partial class MainWindow
             Require(reopened.ExportStatus.Text.Contains("历史处理记录；旧版音频尚未重新校验", StringComparison.Ordinal) &&
                 reopened.ExportStatus.Text.Contains("历史导出记录", StringComparison.Ordinal) && reopened.currentMix is null &&
                 !reopened.PlaybackButton.IsEnabled && !reopened.ExportButton.IsEnabled,
-                "Actual v4 history was not visible, or enabled unvalidated legacy audio.");
+                "Generated v4 history was not visible, or enabled unvalidated legacy audio.");
             string legacyRender = Directory.EnumerateFiles(Path.Combine(legacy, "derived"), "render.json", SearchOption.AllDirectories).Single();
             string legacyIndex = Path.Combine(legacy, "journal", "capture-index.jsonl");
             byte[] legacyRenderBytes = File.ReadAllBytes(legacyRender), legacyIndexBytes = File.ReadAllBytes(legacyIndex);
@@ -200,13 +188,31 @@ public partial class MainWindow
         Require(host is null && !microphoneEnabled, "History smoke unexpectedly activated capture.");
         return new { Status = "PASS", AAndBSelection = true, EmptyMeeting = true, LateMixAndExportCompletion = true,
             MixAndExportFailureOwnership = true, CancellationOwnership = true, FreshWindowDiskReload = true,
-            IndependentSavedAudioValidation = true, LegacyExportReceiptReconstructed = true, ActualV4SourceBoundHistory = true,
+            IndependentSavedAudioValidation = true, LegacyExportReceiptReconstructed = true, GeneratedV4SourceBoundHistory = true,
             LegacyAudioPlaybackAndExportRemainDisabled = true, LegacyChangedIndexUnknownSchemaAndForeignPathRejected = true,
             ForeignReceiptRejected = true, TraversalRejected = true,
             OpenExportBelongsToSelection = true, ClearSelection = true, OriginalsUnchanged = true,
             CaptureStarted = false, MicrophoneCollected = false, ComputerUse = false, Images = images };
 
         static void Require(bool valid, string message) { if (!valid) throw new InvalidDataException(message); }
+    }
+
+    // Make a source-bound, v4-format receipt in the isolated data root. Its PCM and export parts are real synthetic files.
+    private static void WriteLegacyHistoryFixture(string meeting, string exports, CancellationToken token)
+    {
+        WriteCloseFixture(meeting);
+        var mix = M2ExportService.RenderMeeting(meeting, encoder: null, token);
+        var export = M2ExportService.ExportParts(mix, new(M2ExportFormat.Wave, OverlapSeconds: 0), exports, token);
+        string render = Path.Combine(mix.Directory, "render.json");
+        var metadata = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(render))!;
+        metadata["renderVersion"] = "m2-qpc-mono-4-device-clock-preserving";
+        metadata["timeline"] = "complete_elapsed_qpc_packet_mapping";
+        metadata.AsObject().Remove("timelinePolicy");
+        File.WriteAllText(render, metadata.ToJsonString());
+        string receipt = export.LocalReceiptPath ?? throw new InvalidDataException("Missing generated export receipt.");
+        var record = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(receipt))!;
+        record["sourceRenderSha256"] = CloseFixtureHash(render);
+        File.WriteAllText(receipt, record.ToJsonString());
     }
 
     private sealed class ExportHistoryGate : IDisposable

@@ -303,11 +303,16 @@ public partial class App : Application
                 using var deadline = new CancellationTokenSource(whisperProgressSmoke ? TimeSpan.FromMinutes(20) : TimeSpan.FromSeconds(90));
                 var testWindow = new MainWindow(enumerateSourcesOnLoad: false);
                 MainWindow = testWindow; testWindow.Show();
-                var result = whisperProgressSmoke
-                    ? await testWindow.RealWhisperProgressSmokeAsync(Option("--audio"), folder, deadline.Token)
-                    : realWhisperSmoke
-                    ? await testWindow.RealWhisperSmokeAsync(Option("--audio"), folder, deadline.Token)
-                    : await testWindow.M3ReplaySmokeAsync(Option("--audio"), Option("--subtitles"), folder, deadline.Token);
+                object result;
+                if (whisperProgressSmoke)
+                    result = e.Args.Contains("--audio")
+                        ? await testWindow.RealWhisperProgressSmokeAsync(Option("--audio"), folder, deadline.Token)
+                        : await testWindow.SyntheticWhisperProgressSmokeAsync(folder, deadline.Token);
+                else if (realWhisperSmoke)
+                    result = await testWindow.RealWhisperSmokeAsync(Option("--audio"), folder, deadline.Token);
+                else if (e.Args.Contains("--audio") || e.Args.Contains("--subtitles"))
+                    result = await testWindow.M3ReplaySmokeAsync(Option("--audio"), Option("--subtitles"), folder, deadline.Token);
+                else result = await testWindow.SyntheticReplaySmokeAsync(folder, deadline.Token);
                 File.WriteAllText(Path.Combine(folder, "report.json"), JsonSerializer.Serialize(new
                 { Os = Environment.OSVersion.Version.ToString(), Architecture = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(), Result = result },
                     new JsonSerializerOptions { WriteIndented = true }));

@@ -159,7 +159,7 @@ public partial class MainWindow
             try { largestPosition = Math.Max(largestPosition, player.Position.TotalSeconds); }
             catch (Exception ex) { failure = "Position: " + ex.Message; finished.TrySetResult(); }
         };
-        player.MediaOpened += onOpened; player.MediaEnded += onEnded; player.MediaFailed += onFailed;
+        MediaPlayer? observed = null;
         try
         {
             mixedPath = path; state = SessionState.Saved; UpdateControls();
@@ -168,6 +168,8 @@ public partial class MainWindow
             positionSampler.Start();
             AppendPlaybackSmokeStage(progressPath, "before_production_playback_click", new { Format = format, File = path, player.Volume, player.IsMuted });
             Playback_Click(this, new RoutedEventArgs());
+            observed = player; // Open creates the owner of the next dispatcher media events.
+            observed.MediaOpened += onOpened; observed.MediaEnded += onEnded; observed.MediaFailed += onFailed;
             if (player.Volume != 0 || !player.IsMuted)
             {
                 player.Stop(); player.Close();
@@ -178,7 +180,12 @@ public partial class MainWindow
             if (failure is null) await finished.Task.WaitAsync(TimeSpan.FromSeconds(decodedSeconds + 8), token);
             double actualEnd = Math.Max(largestPosition, endPosition ?? 0);
             if (failure is null && (!opened.Task.IsCompletedSuccessfully || !ended || !hasAudio || natural is null)) failure = "Missing MediaOpened/audio/natural duration/MediaEnded";
-            if (failure is null && (natural < contentSeconds - .03 || natural > decodedSeconds + .15)) failure = "Natural duration differs from full synthetic content";
+            // WPF can report the whole-second floor for AAC, even at MediaEnded. Require the actual
+            // fractional tail via the sampled playback position and elapsed media time below.
+            bool roundedAacDuration = Path.GetExtension(path).Equals(".m4a", StringComparison.OrdinalIgnoreCase) &&
+                natural == Math.Floor(contentSeconds);
+            if (failure is null && !roundedAacDuration && (natural < contentSeconds - .03 || natural > decodedSeconds + .15))
+                failure = "Natural duration differs from full synthetic content";
             if (failure is null && (actualEnd < contentSeconds - .12 || endedAt - openedAt < contentSeconds - .25)) failure = "Playback ended before the complete content timeline";
         }
         catch (Exception ex)
@@ -188,7 +195,8 @@ public partial class MainWindow
         }
         finally
         {
-            positionSampler.Stop(); player.MediaOpened -= onOpened; player.MediaEnded -= onEnded; player.MediaFailed -= onFailed;
+            positionSampler.Stop();
+            if (observed is not null) { observed.MediaOpened -= onOpened; observed.MediaEnded -= onEnded; observed.MediaFailed -= onFailed; }
             AppendPlaybackSmokeStage(progressPath, "before_format_player_cleanup", new { Format = format });
             player.Stop(); player.Close();
             AppendPlaybackSmokeStage(progressPath, "format_player_cleanup_finished", new { Format = format });

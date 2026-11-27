@@ -13,6 +13,14 @@ namespace ProjectEcho.App;
 
 public partial class MainWindow
 {
+    internal Task<object> SyntheticReplaySmokeAsync(string evidence, CancellationToken token)
+    {
+        string audio = Path.Combine(evidence, "fixture.wav"), subtitles = Path.Combine(evidence, "fixture.srt");
+        WritePlaybackFixture(audio, 48000 * 12, rf64: false);
+        File.WriteAllText(subtitles, "1\n00:00:01,000 --> 00:00:02,000\nFirst cue\n\n2\n00:00:04,000 --> 00:00:05,000\nMiddle cue\n\n3\n00:00:08,000 --> 00:00:09,000\nLast cue\n");
+        return M3ReplaySmokeAsync(audio, subtitles, evidence, token);
+    }
+
     /// <summary>Explicit file import and muted WPF playback; never creates a capture client.</summary>
     internal async Task<object> M3ReplaySmokeAsync(string audioPath, string subtitlePath, string evidence, CancellationToken token)
     {
@@ -33,6 +41,7 @@ public partial class MainWindow
             var imported = await ImportAudioFileAsync(sourceAudio, token);
             meetingDirectory = imported.MeetingDirectory;
             AppendPlaybackSmokeStage(progress, "external_audio_imported", new { imported.MeetingDirectory, imported.Mix.DurationUs });
+            await transcriptWork.WaitAsync(token);
             string mixHash = PlaybackFixtureHash(imported.Mix.WavePath);
             if (imported.OriginalSha256 != sourceHashes[sourceAudio]) throw new InvalidDataException("导入原件哈希不符。");
             importFile = sourceSubtitles;
@@ -80,20 +89,16 @@ public partial class MainWindow
             measurements.Add(await ObserveTranscriptPositionAsync("rapid_different_media_last_click_wins", positions[^1], token));
             if (!string.Equals(player.Source?.LocalPath, Path.GetFullPath(secondImported.Mix.WavePath), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("快速跨会议点击最终播放文件错误。");
-            SelectMeeting(imported.MeetingDirectory); await LoadTranscriptVersionsAsync(revision.RevisionId);
+            SelectMeeting(imported.MeetingDirectory);
+            await transcriptWork.WaitAsync(token); await replayLoadWork.WaitAsync(token); await savedMixWork.WaitAsync(token);
+            await LoadTranscriptVersionsAsync(revision.RevisionId);
 
             // M3b exercises the dedicated listening tab and its actual controls.
             NavigateTo(5);
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render);
-            if (MeetingTabs.Items.Count != 4 || RecordingBar.IsVisible || !ReplayPlayerBar.IsVisible || ReplaySegmentsBox.Items.Count != revision.Segments.Count)
+            if (MeetingNavBox.Items.Count != 4 || RecordingBar.IsVisible || !ReplayPlayerBar.IsVisible || ReplaySegmentsBox.Items.Count != revision.Segments.Count)
                 throw new InvalidDataException("M3b 四标签/播放器范围/字幕加载错误。");
-            var replayRows = ReplaySegmentsBox.Items.Cast<TranscriptRow>().ToArray();
-            int replayIndex = Array.FindIndex(replayRows, row => row.Segment.StartMs == positions[0]);
-            ReplaySegmentsBox.ScrollIntoView(ReplaySegmentsBox.Items[replayIndex]); UpdateLayout();
-            var replayItem = ReplaySegmentsBox.ItemContainerGenerator.ContainerFromIndex(replayIndex) as ListBoxItem
-                ?? throw new InvalidDataException("回听页字幕容器未生成。");
-            replayItem.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
-            { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent, Source = replayItem });
+            ClickReplayRow(positions[0]);
             measurements.Add(await ObserveTranscriptPositionAsync("m3b_replay_tab_subtitle_click", positions[0], token));
             PausePlaybackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             double pausedAt = player.Position.TotalMilliseconds;
@@ -130,7 +135,7 @@ public partial class MainWindow
             {
                 PlaybackSpeedBox.SelectedIndex = index;
                 ResetTranscriptPlayback();
-                ClickTranscriptRow(positions[0]);
+                ClickReplayRow(positions[0]);
                 var ready = Stopwatch.StartNew();
                 while (!playbackOpened || player.Position.TotalMilliseconds < positions[0] + 150)
                 {
@@ -152,10 +157,12 @@ public partial class MainWindow
             foreach (int page in new[] { 0, 1, 2, 3, 4, 5 })
             {
                 NavigateTo(page); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render);
-                if (RecordingBar.IsVisible != (page == 0) || ReplayPlayerBar.IsVisible != (page == 5))
+                if (RecordingBar.IsVisible != (page == 0) || ReplayPlayerBar.IsVisible != (page == 5 || page == 3 && view.WorkspaceTabs.SelectedIndex == 1))
                     throw new InvalidDataException("录音栏或播放器出现在其他页面。");
             }
 
+            NavigateTo(3); view.WorkspaceTabs.SelectedIndex = 1;
+            await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render);
             foreach (var locked in new[] { SessionState.Recording, SessionState.Paused, SessionState.Stopping, SessionState.Faulted })
             {
                 ResetTranscriptPlayback();
@@ -221,7 +228,7 @@ public partial class MainWindow
 
             // Keep a reviewable actual WPF rendering of the imported transcript.
             NavigateTo(5);
-            ClickTranscriptRow(positions[1]);
+            ClickReplayRow(positions[1]);
             measurements.Add(await ObserveTranscriptPositionAsync("m3b_current_subtitle_screenshot", positions[1], token));
             PausePlayback_Click(this, new RoutedEventArgs()); UpdatePlaybackPosition();
             var images = new List<string>();
@@ -306,6 +313,16 @@ public partial class MainWindow
         return new { Scenario = scenario, RequestedMs = milliseconds, FirstPositionMs = first, LaterPositionMs = second,
             AdvancedMs = second - first, StartupWaitMs = startupWait, StartupSamples = startupSamples,
             MediaOpened = playbackOpened, HasAudio = player.HasAudio, NaturalDurationMs = player.NaturalDuration.TimeSpan.TotalMilliseconds };
+    }
+
+    private void ClickReplayRow(long milliseconds)
+    {
+        var row = ReplaySegmentsBox.Items.Cast<TranscriptRow>().First(item => item.Segment.StartMs == milliseconds);
+        ReplaySegmentsBox.ScrollIntoView(row); UpdateLayout();
+        var container = ReplaySegmentsBox.ItemContainerGenerator.ContainerFromItem(row) as ListBoxItem
+            ?? throw new InvalidDataException("回听页字幕容器未生成。");
+        container.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent, Source = container });
     }
 
     private void ClickTranscriptRow(long milliseconds)

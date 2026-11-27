@@ -14,6 +14,48 @@ namespace ProjectEcho.App;
 
 public partial class MainWindow
 {
+    internal async Task<object> SyntheticWhisperProgressSmokeAsync(string evidence, CancellationToken token)
+    {
+        dataRoot = Path.Combine(evidence, "synthetic-data"); Directory.CreateDirectory(dataRoot);
+        string wave = Path.Combine(evidence, "progress.wav"); WritePlaybackFixture(wave, 96000, rf64: false);
+        var imported = await ImportAudioFileAsync(wave, token);
+        await transcriptWork.WaitAsync(token);
+        var view = transcriptionView!;
+        view.WorkspaceTabs.SelectedIndex = 0; NavigateTo(3);
+        await transcriptWork.WaitAsync(token); await replayLoadWork.WaitAsync(token);
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+        transcriptBusy = true; transcriptCancellation = attempt;
+        var images = new List<string>();
+        try
+        {
+            SetRecognitionMeeting(imported.MeetingDirectory); UpdateTranscriptionControls();
+            using var display = CreateRecognitionDisplay(imported.MeetingDirectory, attempt.Token);
+            display.Report(new(LocalTranscriptionStage.LoadingModel));
+            if (!view.RecognitionProgressBar.IsIndeterminate) throw new InvalidDataException("Invented a loading percentage.");
+            var parser = new WhisperProgressParser(percent => display.Report(new(LocalTranscriptionStage.Recognizing, percent)),
+                stage => display.Report(new(stage)));
+            parser.Append("main: processing 'synthetic.wav'\nwhisper_print_progress_callback: progress = 25");
+            if (!view.RecognitionProgressBar.IsIndeterminate) throw new InvalidDataException("Accepted an incomplete percentage.");
+            parser.Append("%\r\nwhisper_print_progress_callback: progress = 75%"); parser.Complete();
+            if (view.RecognitionProgressBar.IsIndeterminate || view.RecognitionProgressBar.Value != 75 ||
+                !RecognitionPill.Content.ToString()!.Contains("75%")) throw new InvalidDataException("Missing engine percentage.");
+            await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
+            SaveLayoutImage(evidence, "synthetic-recognition-progress.png", 1, images);
+            display.Report(new(LocalTranscriptionStage.Saving));
+            if (!view.RecognitionProgressBar.IsIndeterminate || !view.ProgressPanel.IsVisible) throw new InvalidDataException("Missing save phase.");
+            attempt.Cancel(); display.Report(new(LocalTranscriptionStage.Recognizing, 99));
+            if (!view.RecognitionProgressBar.IsIndeterminate || host is not null || microphoneEnabled || player.Source is not null)
+                throw new InvalidDataException("Stale progress or audio activation.");
+            return new { Status = "PASS", Input = "Generated PCM and synthetic Whisper progress callbacks",
+                EngineRun = false, CaptureStarted = false, Images = images };
+        }
+        finally
+        {
+            SetRecognitionMeeting(null); transcriptCancellation = null; transcriptBusy = false;
+            view.ProgressPanel.Visibility = Visibility.Collapsed; UpdateControls();
+        }
+    }
+
     /// <summary>Explicit large-model WPF test. Only the known public JFK input is read; no capture or playback.</summary>
     internal async Task<object> RealWhisperProgressSmokeAsync(string audioPath, string evidence, CancellationToken token)
     {
