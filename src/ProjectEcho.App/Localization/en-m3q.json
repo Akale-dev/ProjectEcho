@@ -116,5 +116,8 @@
   "麦克风已关闭": "Microphone off",
   "麦克风 · {0}": "Microphone · {0}",
   "保存位置 · {0}": "Save to · {0}",
-  "保存位置不可用": "Save location unavailable"
+  "保存位置不可用": "Save location unavailable",
+  "预约已保留，系统未能阻止自动睡眠。": "Recording is scheduled. Windows could not prevent automatic sleep.",
+  "系统未能释放防睡眠请求。": "Windows could not release the sleep request.",
+  "保存位置不可用，预约已跳过。": "The save location is unavailable. The recording was skipped."
 }

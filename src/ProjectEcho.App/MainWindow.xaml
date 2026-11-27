@@ -321,7 +321,8 @@
                       <TextBox x:Name="ScheduleDateText" Width="120" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="{DynamicResource Loc760506491EEF1467}"/>
                     </StackPanel>
                     <TextBlock Text="{DynamicResource Loc6A9906C79F26C0BA}" Style="{StaticResource FieldLabel}" Margin="0,16,0,5"/>
-                    <StackPanel Orientation="Horizontal">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                      <StackPanel Orientation="Horizontal">
                       <TextBox x:Name="ScheduleHourBox" Text="09" Width="88" Height="68" Padding="0" MaxLength="2" TextAlignment="Center" VerticalContentAlignment="Center" FontFamily="{DynamicResource NumberFontFamily}" FontSize="44" FontWeight="Light" local:Ui.Radius="12"/>
                       <TextBlock Text=":" FontFamily="{DynamicResource NumberFontFamily}" FontSize="40" FontWeight="Light" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" Margin="8,-6,8,0"/>
                       <TextBox x:Name="ScheduleMinuteBox" Text="30" Width="88" Height="68" Padding="0" MaxLength="2" TextAlignment="Center" VerticalContentAlignment="Center" FontFamily="{DynamicResource NumberFontFamily}" FontSize="44" FontWeight="Light" local:Ui.Radius="12"/>
@@ -329,7 +330,8 @@
                         <Button x:Name="ScheduleIn15Button" Content="{DynamicResource LocFBB65435FAE070AB}" Margin="0,0,8,8" MinWidth="96"/><Button x:Name="ScheduleIn30Button" Content="{DynamicResource Loc688DF3D96162BFDC}" Margin="0,0,0,8" MinWidth="96"/>
                         <Button x:Name="ScheduleNextHourButton" Content="{DynamicResource LocF2B34267F2CCC210}" Margin="0,0,8,0"/><Button x:Name="ScheduleNextHalfButton" Content="{DynamicResource Loc47EB122F384A3930}" Margin="0"/>
                       </UniformGrid>
-                    </StackPanel>
+                      </StackPanel>
+                    </Viewbox>
                     <Border Style="{StaticResource Well}" Height="42" Padding="14,0" Margin="0,16,0,0">
                       <StackPanel Orientation="Horizontal">
                         <Path Data="{StaticResource IconClock}" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,8,0"/>
@@ -340,8 +342,8 @@
                     <Border Style="{StaticResource Group}" Margin="0,16,0,0">
                       <StackPanel>
                         <Border Style="{StaticResource Row}">
-                          <DockPanel LastChildFill="False"><TextBlock Text="{DynamicResource Loc76B23A4D5F3B16C8}" DockPanel.Dock="Left" VerticalAlignment="Center"/>
-                            <ComboBox x:Name="ScheduleRestartBox" DockPanel.Dock="Right" Width="230" SelectedIndex="0" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc76B23A4D5F3B16C8}"><ComboBoxItem Content="{DynamicResource Loc859A70DEA25B6303}" Tag="rematch"/><ComboBoxItem Content="{DynamicResource Loc7CEA4378BD9C9937}" Tag="skip"/></ComboBox>
+                          <DockPanel><TextBlock Text="{DynamicResource Loc76B23A4D5F3B16C8}" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="ScheduleRestartBox" HorizontalAlignment="Right" MaxWidth="230" SelectedIndex="0" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource Loc76B23A4D5F3B16C8}"><ComboBoxItem Content="{DynamicResource Loc859A70DEA25B6303}" Tag="rematch"/><ComboBoxItem Content="{DynamicResource Loc7CEA4378BD9C9937}" Tag="skip"/></ComboBox>
                           </DockPanel>
                         </Border>
                         <Border Style="{StaticResource LastRow}"><CheckBox x:Name="ScheduleKeepAwakeBox" Style="{StaticResource Switch}" Content="{DynamicResource Loc9C9D76625E5C8A9E}" IsChecked="True"/></Border>

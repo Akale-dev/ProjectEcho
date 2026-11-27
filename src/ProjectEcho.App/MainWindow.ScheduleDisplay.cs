@@ -8,6 +8,7 @@ namespace ProjectEcho.App;
 public partial class MainWindow
 {
     private ReservationDecision? scheduleReadiness;
+    private bool? scheduleStorageReady;
 
     private DateTimeOffset NextScheduleBoundary(int minute)
     {
@@ -81,9 +82,9 @@ public partial class MainWindow
         ScheduleCheckMicrophoneText.Text = !saved.MicrophoneEnabled ? UiText.T("麦克风已关闭")
             : scheduleReadiness is { Action: ReservationAction.Start, Microphone: null } ? UiText.T("预约麦克风未连接，仅录远端。")
             : UiText.F($"麦克风 · {saved.Microphone!.Name}");
-        ScheduleCheckStorageText.Text = DataRootAvailable ? UiText.F($"保存位置 · {dataRoot}") : UiText.T("保存位置不可用");
+        ScheduleCheckStorageText.Text = DataRootAvailable && scheduleStorageReady != false ? UiText.F($"保存位置 · {dataRoot}") : UiText.T("保存位置不可用");
         ScheduleSourceCheck.Visibility = scheduleReadiness?.Action == ReservationAction.Start ? Visibility.Visible : Visibility.Hidden;
         ScheduleMicCheck.Visibility = !saved.MicrophoneEnabled || scheduleReadiness?.Microphone is not null ? Visibility.Visible : Visibility.Hidden;
-        ScheduleStorageCheck.Visibility = DataRootAvailable ? Visibility.Visible : Visibility.Hidden;
+        ScheduleStorageCheck.Visibility = scheduleStorageReady == true ? Visibility.Visible : Visibility.Hidden;
     }
 }

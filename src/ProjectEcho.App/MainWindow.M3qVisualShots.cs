@@ -71,6 +71,9 @@ public partial class MainWindow
                 scheduleInventoryOverride = _ => new([sources[0].Root], devices, [microphone]);
                 var notices = new List<string>();
                 scheduleNoticeOverride = notices.Add;
+                var sleepCalls = new List<uint>();
+                scheduleSleep = new ReservationSleepRequest(flags => { sleepCalls.Add(flags); return 1; });
+                Need(ScheduleKeepAwakeBox.IsChecked == true && ScheduleKeepAwakeBox.IsEnabled, "Keep-awake default.");
                 var click = new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent);
                 StartModeBox.SelectedIndex = 1;
                 ScheduleIn15Button.RaiseEvent(click);
@@ -89,11 +92,30 @@ public partial class MainWindow
                 Need(MainTabs.SelectedIndex == 0, "Scheduled recording deep link.");
                 await RenderAsync(); Save("18-schedule-armed-light.png");
                 ScheduleEditButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Need(sleepCalls.SequenceEqual(new uint[] { 0x80000001, 0x80000000 }), "Sleep request did not end on edit.");
                 Need(reservation is null && SchedulePanel.IsVisible && SourceBox.IsEnabled && microphoneRequested, "Edit lost selection.");
+                ScheduleKeepAwakeBox.IsChecked = false;
+                Width = MinWidth; Height = MinHeight; await RenderAsync(); Save("36-schedule-sleep-allowed.png");
+                Need(RecordingScrollViewer.ScrollableHeight < 1 && ScheduleKeepAwakeBox.IsVisible &&
+                    ScheduleNextHalfButton.TranslatePoint(new Point(ScheduleNextHalfButton.ActualWidth, 0), SchedulePanel).X <= SchedulePanel.ActualWidth + 1 &&
+                    ScheduleKeepAwakeBox.TranslatePoint(new Point(0, ScheduleKeepAwakeBox.ActualHeight), RecordingStateCard).Y <=
+                        ScheduleConfirmButton.TranslatePoint(new Point(), RecordingStateCard).Y, "Scheduled settings do not fit minimum size.");
+                ChangeLanguage("en", persist: false); await RenderAsync(); Save("40-schedule-minimum-en.png");
+                ChangeLanguage("zh-CN", persist: false); Width = 1280; Height = 720;
                 ScheduleIn30Button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 await ArmScheduleAsync();
                 ScheduleCancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Need(reservation is null && StartButton.IsVisible && !microphoneRequested && !ScheduleArmedPanel.IsVisible, "Cancel retained consent.");
+                Need(sleepCalls.Count == 2, "Disabled preference made a sleep request.");
+                var closingWindow = new MainWindow(enumerateSourcesOnLoad: false);
+                var exitFlags = new List<uint>();
+                closingWindow.scheduleSleep = new ReservationSleepRequest(flags => { exitFlags.Add(flags); return 1; });
+                closingWindow.Show();
+                closingWindow.ShowArmedReservation(new(1, clock.AddHours(1), sources[0].Root, null, null, false, true, true,
+                    new(), "Synthetic", SessionDefaults.DefaultProject));
+                closingWindow.closeApproved = true; closingWindow.Close();
+                Need(exitFlags.SequenceEqual(new uint[] { 0x80000001, 0x80000000 }), "Closing an armed window leaked the sleep request.");
+                ScheduleKeepAwakeBox.IsChecked = true;
                 SourceBox.SelectedIndex = 0; MicBox.SelectedIndex = 0; SetMicrophoneRequested(true);
                 StartModeBox.SelectedIndex = 1; await ArmScheduleAsync();
                 var preflight = recordingPreflight;
@@ -114,14 +136,28 @@ public partial class MainWindow
                     await ArmScheduleAsync();
                     scheduleInventoryOverride = _ => new([sources[0].Root], devices, []);
                     await CheckScheduleAsync(startNow: true);
+                    Need(sleepCalls.SequenceEqual(new uint[] { 0x80000001, 0x80000000, 0x80000001, 0x80000000, 0x80000001, 0x80000000 }), "Sleep request survived expiry or start.");
                     Need(checkedOptions is { Mode: SourceMode.ProcessTree, MicrophoneEnabled: false, MicrophoneDeviceId: null } &&
                         checkedOptions.ProcessSource?.Root == sources[0].Root && scheduledRemoteOnly && host is null &&
                         !microphoneEnabled && reservation is null && StartButton.IsVisible, "Start now bypassed ordinary preflight or replaced mic.");
+
+                    SourceBox.SelectedItem = SourceBox.Items.Cast<ProcessSource>().Single(item => item.Root == sources[0].Root);
+                    StartModeBox.SelectedIndex = 1;
+                    ScheduleIn15Button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    await ArmScheduleAsync();
+                    scheduleInventoryOverride = _ => throw new IOException("synthetic temporarily unavailable device service");
+                    await CheckScheduleAsync();
+                    Need(reservation is not null && !ScheduleSourceCheck.IsVisible, "An inventory outage silently consumed the reservation.");
+                    clock = reservation!.Due;
+                    checkedOptions = null; scheduleInventoryOverride = _ => new([sources[0].Root], devices, [], StorageReady: false);
+                    await CheckScheduleAsync();
+                    Need(reservation is null && checkedOptions is null && notices.Last().Contains("保存位置不可用"),
+                        "Unavailable storage allowed a scheduled start or silently changed the save location.");
                 }
                 finally
                 {
                     recordingPreflight = preflight; scheduleNow = () => DateTimeOffset.Now;
-                    scheduleNoticeOverride = null; scheduleInventoryOverride = null; scheduledRemoteOnly = false;
+                    scheduleSleep = null; scheduleNoticeOverride = null; scheduleInventoryOverride = null; scheduledRemoteOnly = false;
                     DismissRecordingHints(null);
                 }
                 ShowSources(MergeSources(sources, applications), keepSelection: false);

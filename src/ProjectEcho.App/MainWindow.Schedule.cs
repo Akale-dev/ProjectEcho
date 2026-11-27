@@ -13,18 +13,25 @@ public partial class MainWindow
     private bool ScheduleLocked => reservation is not null || scheduleSaving || scheduleStarting;
     private readonly DispatcherTimer scheduleTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly SemaphoreSlim scheduleCheck = new(1);
+    private ReservationSleepRequest? scheduleSleep;
     private DateTimeOffset nextInventoryCheck;
     private Func<DateTimeOffset> scheduleNow = () => DateTimeOffset.Now;
     private string? SchedulePath => isolatedTestWindow ? null : Path.Combine(Path.GetDirectoryName(PreferencesPath)!, "scheduled-recording.json");
 
     private sealed record ReservationInventory(IReadOnlyList<ProcessIdentity> Roots, IReadOnlyList<AudioDevice> Outputs,
-        IReadOnlyList<AudioDevice> Microphones);
+        IReadOnlyList<AudioDevice> Microphones, bool StorageReady = true);
     private Func<ScheduledRecording, ReservationInventory>? scheduleInventoryOverride;
     private Action<string>? scheduleNoticeOverride;
 
     private void InitializeSchedule()
     {
-        StartModeBox.SelectionChanged += (_, _) => { if (initialized) UpdateControls(); };
+        StartModeBox.SelectionChanged += (_, _) =>
+        {
+            if (!initialized) return;
+            // Consent for a future microphone must not turn into an immediate preview when leaving setup.
+            if (StartModeBox.SelectedIndex == 0 && !scheduleStarting) SetMicrophoneRequested(false);
+            UpdateControls();
+        };
         ScheduleDateBox.SelectionChanged += (_, _) => UpdateScheduleTime();
         foreach (var box in new[] { ScheduleDateText, ScheduleHourBox, ScheduleMinuteBox })
             box.TextChanged += (_, _) => UpdateScheduleTime();
@@ -37,8 +44,8 @@ public partial class MainWindow
         ScheduleEditButton.Click += (_, _) => EndSchedule(edit: true);
         ScheduleStartNowButton.Click += async (_, _) => await CheckScheduleAsync(startNow: true);
         scheduleTimer.Tick += async (_, _) => await CheckScheduleAsync();
-        Closed += (_, _) => scheduleTimer.Stop();
-        ScheduleKeepAwakeBox.IsEnabled = false; // Enabled when a system sleep request is available.
+        if (!isolatedTestWindow) scheduleSleep = ReservationSleepRequest.ForWindows();
+        Closed += (_, _) => StopScheduleWait();
     }
 
     private void ScheduleNotice(string message)
@@ -62,6 +69,13 @@ public partial class MainWindow
             }
             ShowArmedReservation(saved);
             ApplyReservedSelection(saved, saved.Root, saved.Output, saved.Microphone);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException or ArgumentException)
+        {
+            // Keep a malformed file for diagnosis and free the one slot for the next explicit reservation.
+            try { RejectReparseAncestors(path); File.Move(path, path + "." + Guid.NewGuid().ToString("N") + ".invalid"); }
+            catch (Exception moveError) { ScheduleNotice(UiText.T("无法恢复预约。") + "\n" + moveError.Message); return; }
+            ScheduleNotice(UiText.T("无法恢复预约。") + "\n" + ex.Message);
         }
         catch (Exception ex) { ScheduleNotice(UiText.T("无法恢复预约。") + "\n" + ex.Message); }
     }
@@ -102,12 +116,14 @@ public partial class MainWindow
         reservation = saved;
         nextInventoryCheck = DateTimeOffset.MinValue;
         scheduleReadiness = null;
+        scheduleStorageReady = null;
         StartModeBox.SelectedIndex = 1;
         SetScheduleTime(saved.Due);
         ScheduleRestartBox.SelectedIndex = saved.Rematch ? 0 : 1;
         ScheduleKeepAwakeBox.IsChecked = saved.KeepAwake;
         if (!isolatedTestWindow) scheduleTimer.Start();
         UpdateControls();
+        if (scheduleSleep?.SetWaiting(saved.KeepAwake) == false) ScheduleNotice(UiText.T("预约已保留，系统未能阻止自动睡眠。"));
     }
 
     // Consuming the file precedes capture. A crash or a second tick cannot replay a start.
@@ -116,13 +132,20 @@ public partial class MainWindow
         try { if (SchedulePath is { } path) ScheduledRecording.Clear(path); }
         catch (Exception ex)
         {
-            scheduleTimer.Stop();
+            StopScheduleWait();
             ScheduleNotice(UiText.T("无法清除预约。") + "\n" + ex.Message);
             return false;
         }
         reservation = null;
-        scheduleTimer.Stop();
+        StopScheduleWait();
         return true;
+    }
+
+    private void StopScheduleWait()
+    {
+        scheduleTimer.Stop();
+        if (scheduleSleep?.SetWaiting(false) == false && !WindowCloseRequested)
+            ScheduleNotice(UiText.T("系统未能释放防睡眠请求。"));
     }
 
     private void EndSchedule(bool edit)
@@ -175,7 +198,13 @@ public partial class MainWindow
         if (scheduleInventoryOverride is not null) return scheduleInventoryOverride(saved);
         if (isolatedTestWindow) throw new InvalidOperationException("A synthetic reservation inventory is required.");
         var devices = SourceDiscovery.Enumerate();
-        return new(saved.Root is null ? [] : SourceDiscovery.FindReservationRoots(saved.Root), devices.RenderDevices, devices.Microphones);
+        bool storageReady = DataRootAvailable;
+        if (storageReady)
+        {
+            try { ProbeDataRoot(dataRoot, create: false); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { storageReady = false; }
+        }
+        return new(saved.Root is null ? [] : SourceDiscovery.FindReservationRoots(saved.Root), devices.RenderDevices, devices.Microphones, storageReady);
     }
 
     private async Task CheckScheduleAsync(bool startNow = false)
@@ -190,7 +219,18 @@ public partial class MainWindow
             var now = scheduleNow();
             if (now - saved.Due >= ScheduledRecording.Grace) { MissSchedule(ReservationAction.Expired); return; }
             if (!startNow && now < nextInventoryCheck) return;
-            var inventory = await Task.Run(() => ReadReservationInventory(saved));
+            ReservationInventory inventory;
+            try { inventory = await Task.Run(() => ReadReservationInventory(saved)); }
+            catch (Exception) when (!startNow)
+            {
+                // An unavailable device service is not evidence that the chosen microphone is absent.
+                if (ReferenceEquals(reservation, saved))
+                {
+                    scheduleReadiness = null; scheduleStorageReady = null;
+                    nextInventoryCheck = scheduleNow().AddSeconds(2);
+                }
+                return;
+            }
             if (!ReferenceEquals(reservation, saved) || WindowCloseRequested) return;
             now = scheduleNow();
             nextInventoryCheck = now.AddSeconds(now < saved.Due ? 15 : 2);
@@ -198,6 +238,7 @@ public partial class MainWindow
             var effective = now < saved.Due ? saved with { Due = now } : saved;
             var decision = effective.Evaluate(now, inventory.Roots, inventory.Outputs, inventory.Microphones);
             scheduleReadiness = decision;
+            scheduleStorageReady = inventory.StorageReady;
             UpdateScheduleCountdown(saved);
             if (!startNow && now < saved.Due) return;
             if (decision.Action == ReservationAction.Wait)
@@ -206,6 +247,12 @@ public partial class MainWindow
                 return;
             }
             if (decision.Action != ReservationAction.Start) { MissSchedule(decision.Action); return; }
+            if (!inventory.StorageReady)
+            {
+                EndSchedule(edit: false);
+                if (reservation is null) ScheduleNotice(UiText.T("保存位置不可用，预约已跳过。"));
+                return;
+            }
             scheduleStarting = true;
             if (!RemoveReservation()) return;
             ApplyReservedSelection(saved, decision.Root, decision.Output, decision.Microphone);
@@ -221,6 +268,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             if (ReferenceEquals(reservation, saved)) EndSchedule(edit: false);
+            else if (scheduleStarting && SessionRules.CanStart(state)) ClearReservedSelection();
             if (!WindowCloseRequested) ScheduleNotice(UiText.T("无法检查预约。") + "\n" + ex.Message);
         }
         finally { scheduleStarting = false; scheduleCheck.Release(); UpdateControls(); }
