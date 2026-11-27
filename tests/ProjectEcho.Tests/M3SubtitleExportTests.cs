@@ -11,6 +11,18 @@ internal static class M3SubtitleExportTests
         run("T20/T50-SYNTH cancelled or conflicting subtitle export preserves originals and existing files", () => Atomicity(root));
     }
 
+    internal static void EscapedCue(string output)
+    {
+        string meeting = M3TranscriptTests.Meeting(output, "entities");
+        const string text = "2 < 3 & <b> &lt; >";
+        var input = M3TranscriptTests.Input(output, "entities.srt", "1\n00:00:00,100 --> 00:00:00,400\n" + text);
+        var revision = TranscriptService.Import(new(meeting, "entities", 1000, input, IsSynthetic: true));
+        var path = TranscriptSubtitleExporter.Export(meeting, revision.RevisionId, Path.Combine(output, "entities.vtt"));
+        M3TranscriptTests.Need(File.ReadAllText(path).Contains("2 &lt; 3 &amp; &lt;b&gt; &amp;lt; &gt;"), "Unescaped WebVTT cue text.");
+        var roundTrip = TranscriptService.Import(new(meeting, "entities", 1000, path, IsSynthetic: true));
+        M3TranscriptTests.Need(roundTrip.Segments.Single().Text == text, "Reimport double-decoded or lost literal text.");
+    }
+
     private static void RoundTrips(string root)
     {
         string directory = Path.Combine(root, "roundtrip"); Directory.CreateDirectory(directory);

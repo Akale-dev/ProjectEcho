@@ -42,6 +42,7 @@ internal static partial class M31ReviewTests
         Test(17, "delayed Host exit remains observable after the initial deadline", DelayedHostExit);
         Test(18, "confirmed device invalidation releases only the failed track", () => M1RecordingTests.InvalidatedDevice(output));
         Test(14, "unity gain reuses verified PCM and source locks survive manifest validation", () => M3iMixProgressTests.SinglePass(output));
+        Test(21, "WebVTT cue text escapes markup and round trips exactly once", () => M3SubtitleExportTests.EscapedCue(output));
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 

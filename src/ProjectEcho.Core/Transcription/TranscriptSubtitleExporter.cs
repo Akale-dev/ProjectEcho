@@ -49,6 +49,7 @@ public static class TranscriptSubtitleExporter
             string content = segment.Text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
             if (content.Split('\n').Any(string.IsNullOrWhiteSpace) || content.Contains("-->", StringComparison.Ordinal))
                 throw new InvalidDataException("字幕文字含空白分段或时间箭头，请先在新修订中移除这些字幕控制内容后导出。");
+            if (vtt) content = content.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
             text.Append((++number).ToString(CultureInfo.InvariantCulture)).Append('\n')
                 .Append(Timestamp(segment.StartMs!.Value, vtt)).Append(" --> ").Append(Timestamp(segment.EndMs!.Value, vtt)).Append('\n')
                 .Append(content).Append("\n\n");
