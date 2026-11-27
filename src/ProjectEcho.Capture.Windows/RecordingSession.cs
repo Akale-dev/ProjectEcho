@@ -30,7 +30,7 @@ public sealed class RecordingSession : IAsyncDisposable
     private string stopId = "stop";
     private volatile Exception? writerError;
     private bool paused, micEnabled, captureFault;
-    private ulong epoch, lastIteration;
+    private ulong epoch, lastIteration, lastCloseBoundary;
     private RecordingTimeClock? recordingClock;
     private long available;
     private RecordingOptions options = null!;
@@ -212,7 +212,11 @@ public sealed class RecordingSession : IAsyncDisposable
             validation?.Dispose();
             end = now();
             try { end = CloseSources(sources.ToArray(), "stop", stopId); }
-            catch (Exception ex) { captureFault = true; warnings.Enqueue("停采收尾异常：" + ex.Message); }
+            catch (Exception ex)
+            {
+                end = Math.Max(end, lastCloseBoundary);
+                captureFault = true; warnings.Enqueue("停采收尾异常：" + ex.Message);
+            }
             selectedProcess?.Dispose(); selectedProcess = null;
             try { scheduling?.Dispose(); }
             catch (Exception ex) { warnings.Enqueue("录音线程调度收尾失败：" + ex.GetType().Name); }
@@ -726,6 +730,7 @@ public sealed class RecordingSession : IAsyncDisposable
             source.Cutoff = now();
         }
         ulong boundary = ordered.Length == 0 ? now() : ordered.Max(source => source.Cutoff);
+        lastCloseBoundary = boundary;
         if (!stopUnconfirmed && operation is "pause" or "system_gap")
         {
             // Freeze at the actual last Stop boundary, before potentially slow

@@ -66,6 +66,27 @@ internal static class M1RecordingTests
         finally { release.Set(); Await(session.DisposeAsync().AsTask()); }
     }
 
+    internal static void LateStopFailure(string directory)
+    {
+        var clock = new TestClock(); var factory = new FakeFactory();
+        var session = new RecordingSession(factory, clock.Read, _ => 1L << 40);
+        try
+        {
+            Await(session.StartAsync(Options(directory)));
+            var remote = factory.Source("remote", 0);
+            remote.Push(Block(Epoch, 0, 480, 100)); clock.Set(Epoch + 100000);
+            Wait(() => remote.Emitted == 1, "Fixture packet missing.");
+            remote.BlockStop = true; remote.ThrowOnStop = true;
+            var stop = session.StopAsync();
+            Require(remote.StopEntered.Wait(Timeout), "Stop gate not reached.");
+            clock.Set(Epoch + 500000); remote.AllowStop.Set();
+            var result = Await(stop);
+            Require(!result.StorageComplete && result.DurationUs == 50000 && File.Exists(result.ManifestPath)
+                && M1Recovery.Read(directory).Capture.Duration100ns == 500000, "The failed Stop truncated a confirmed boundary.");
+        }
+        finally { Await(session.DisposeAsync().AsTask()); }
+    }
+
     private static void Lifecycle(string directory)
     {
         var clock = new TestClock();
