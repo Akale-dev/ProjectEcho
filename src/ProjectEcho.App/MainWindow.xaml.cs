@@ -380,6 +380,7 @@ public partial class MainWindow : Window
                 if (!stopRequested) SetStatus(value.Message ?? (isTrial ? UiText.T("正在试录") : UiText.T("正在录音")));
                 break;
             case "health" when value.Health is { } health && state is (SessionState.Recording or SessionState.Paused or SessionState.Stopping):
+                bool previousSourceFault = recordingSourceFaulted;
                 recordingSourceFaulted = health.RemoteFaulted || health.MicrophoneFaulted;
                 if (!largeIndexNoticeShown && health.JournalBytes >= 1792L * 1024 * 1024 && state == SessionState.Recording)
                 {
@@ -404,7 +405,9 @@ public partial class MainWindow : Window
                 ConnectionText.Text = UiText.T("捕获连接：CaptureHost 健康回报已收到");
                 if (state != SessionState.Stopping)
                     StorageText.Text = UiText.F($"保存状态：写入中；最近持久检查点 {FormatElapsed(health.LastCheckpointUs)}；可用磁盘 {health.AvailableBytes / 1_000_000:N0} MB");
-                break;
+                if (previousSourceFault != recordingSourceFaulted) { UpdateRecorderPanel(); UpdateRecordingIndicator(); }
+                RefreshRecordingClock();
+                return;
             case "ack" when value.Ack is { } ack:
                 // Health reports never complete a requested privacy/state transition.
                 // Only the capture thread's corresponding acknowledgement can do that.
@@ -463,7 +466,7 @@ public partial class MainWindow : Window
                 RemoteHealth.Text = levels.RemoteFrames == 0 ? UiText.T("尚未收到音频包") : UiText.F($"{levels.RemoteFrames:N0} 帧 · 峰值 {levels.RemotePeak:F3}");
                 MicHealth.Text = microphoneEnabled ? UiText.F($"{levels.MicrophoneFrames:N0} 帧 · 峰值 {levels.MicrophonePeak:F3}") : UiText.T("已关闭");
                 if (!string.IsNullOrEmpty(levels.Status)) SetStatus(levels.Status);
-                break;
+                return;
             case "finalizing":
                 state = SessionState.Stopping;
                 starting = false;

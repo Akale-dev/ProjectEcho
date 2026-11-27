@@ -336,6 +336,10 @@ public partial class MainWindow
             for (int frame = 0; frame < 6; frame++) await RenderAsync();
             Save("04-record-live-light.png");
             var liveHealth = new RecordingHealth(elapsedUs, false, true, 0, .1f, 100, 100, "", "", 0, 1000000);
+            view.MeetingText.Text = "untouched by meter update";
+            HandleHostEvent(new(1, "", "", "health", Health: liveHealth));
+            Need(view.MeetingText.Text == "untouched by meter update" && RemoteHealth.Text.Contains("100"),
+                "A meter report refreshed the unrelated transcription workspace.");
             HandleHostEvent(new(1, "", "", "health", Health: liveHealth with { RemoteFaulted = true }));
             Need(RecorderStateText.Text == "录音中 · 来源故障" && RemoteHealth.Text == "远端来源故障", "A remote fault was hidden.");
             await RenderAsync(); Save("44-remote-source-fault.png");
