@@ -283,6 +283,7 @@ public partial class MainWindow : Window
         state = SessionState.Recording;
         preparingCapturePreviewStop = false;
         ResetRecordingLevelCounters();
+        largeIndexNoticeShown = false;
         starting = true;
         launching = true;
         stopRequested = false;
@@ -380,6 +381,15 @@ public partial class MainWindow : Window
                 break;
             case "health" when value.Health is { } health && state is (SessionState.Recording or SessionState.Paused or SessionState.Stopping):
                 recordingSourceFaulted = health.RemoteFaulted || health.MicrophoneFaulted;
+                if (!largeIndexNoticeShown && health.JournalBytes >= 1792L * 1024 * 1024 && state == SessionState.Recording)
+                {
+                    largeIndexNoticeShown = true;
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (ReferenceEquals(host, eventHost) && state == SessionState.Recording)
+                            AppDialog.Inform(this, UiText.T("长时间录音"), UiText.T(LargeIndexNotice));
+                    });
+                }
                 bool clockPaused = pausedRecordingElapsedUs is not null || state == SessionState.Paused;
                 if (!clockPaused && !health.Paused)
                 {
@@ -556,6 +566,9 @@ public partial class MainWindow : Window
         UpdateControls();
         if (closeAfterSave && SessionRules.CanStart(state)) Close();
     }
+
+    private bool largeIndexNoticeShown;
+    private const string LargeIndexNotice = "录音索引已接近 2 GiB。可以继续录音，之后打开或混音可能需要较长时间。";
 
     private static RenderResult RenderIncompletePreview(CaptureResult result)
     {

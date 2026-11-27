@@ -31,6 +31,7 @@ public sealed class M1Storage : IDisposable
     public DateTimeOffset? LastCheckpointUtc { get; private set; }
     public long LastCheckpointSessionUs { get; private set; }
     public long BytesWritten { get; private set; }
+    public long JournalBytes => journal.Position;
     public string IndexPath => Path.Combine(directory, "journal", "capture-index.jsonl");
 
     public M1Storage(string directory, ulong epochQpc100ns, DateTimeOffset startedAtUtc, string title, bool isSynthetic = false,
@@ -48,7 +49,7 @@ public sealed class M1Storage : IDisposable
         try { events = new FileStream(Path.Combine(this.directory, "journal", "events.jsonl"), FileMode.CreateNew, FileAccess.Write, FileShare.Read); }
         catch { journal.Dispose(); throw; }
         Append(new { type = "session", meetingId = Path.GetFileName(this.directory), epochQpc100ns = U(epoch),
-            startedAtUtc = started, displayTimeZone = TimeZoneInfo.Local.Id, storageVersion = "m1-recording-1", timelinePolicy });
+            startedAtUtc = started, displayTimeZone = TimeZoneInfo.Local.Id, storageVersion = "m1-recording-2", timelinePolicy });
         journal.Flush(true);
     }
 
@@ -197,11 +198,13 @@ public sealed class M1Storage : IDisposable
         EnsureOpen();
         foreach (var chunk in chunks.Where(c => c.File is not null)) { chunk.File!.Writer.Flush(); chunk.File.Stream.Flush(true); }
         journal.Flush(true);
+        var changed = chunks.Where(c => c.Segment.Written && c.CheckpointFrames != c.Frames).ToArray();
         Append(new { type = "checkpoint", coveredThroughSequence = sequence - 1, observedSessionUs,
-            chunks = chunks.Where(c => c.Segment.Written).Select(c => new { chunkId = c.Id, segmentId = c.Segment.Id, path = c.RelativePath, committedFrameCount = c.Frames,
+            chunks = changed.Select(c => new { chunkId = c.Id, segmentId = c.Segment.Id, path = c.RelativePath, committedFrameCount = c.Frames,
                 committedPcmBytes = checked(c.Frames * c.Segment.Format.BlockAlign), dataOffsetBytes = c.DataOffset,
                 pcmSha256 = c.PcmHash ?? Convert.ToHexStringLower(c.Hash.GetCurrentHash()) }).ToArray() });
         journal.Flush(true); events.Flush(true);
+        foreach (var chunk in changed) chunk.CheckpointFrames = chunk.Frames;
         LastCheckpointUtc = DateTimeOffset.UtcNow; LastCheckpointSessionUs = observedSessionUs; checkpointAt = Stopwatch.GetTimestamp();
     }
 
@@ -394,6 +397,7 @@ public sealed class M1Storage : IDisposable
         public Segment Segment = segment;
         public CaptureWaveFile? File = file;
         public long Frames, DataOffset = file.DataOffset;
+        public long CheckpointFrames = -1;
         public IncrementalHash Hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         public string? PcmHash, FileHash;
     }

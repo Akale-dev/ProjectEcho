@@ -23,7 +23,7 @@ public sealed class RecordingSession : IAsyncDisposable
     private readonly List<Live> sources = [];
     private readonly List<RecordedSourceDiagnostics> sourceDiagnostics = [];
     private WaitHandle[]? sourceWaitHandles;
-    private long queuedBytes, savedUs, duration100ns, observedSessionUs;
+    private long queuedBytes, savedUs, duration100ns, observedSessionUs, journalBytes;
     private long remoteFrames, micFrames;
     private int startOnce, stopping, nextSegment;
     private string stopId = "stop";
@@ -287,6 +287,7 @@ public sealed class RecordingSession : IAsyncDisposable
                 {
                     lastCheckpoint = store.LastCheckpointUtc;
                     Interlocked.Exchange(ref savedUs, store.LastCheckpointSessionUs);
+                    Interlocked.Exchange(ref journalBytes, store.JournalBytes);
                 }
             }
             store.SetObservedSessionUs(Interlocked.Read(ref observedSessionUs));
@@ -822,7 +823,7 @@ public sealed class RecordingSession : IAsyncDisposable
         try { HealthChanged?.Invoke(new(Us(current), paused, micEnabled, remote?.Peak ?? 0, mic?.Peak ?? 0,
             Interlocked.Read(ref remoteFrames), Interlocked.Read(ref micFrames), Status(remote, remoteFault, true),
             pendingMicrophoneControl is not null ? "麦克风正在初始化，尚未开始采集" : Status(mic, micFault, micEnabled),
-            Interlocked.Read(ref savedUs), available, remoteFault.Length != 0, micFault.Length != 0)); } catch { }
+            Interlocked.Read(ref savedUs), available, remoteFault.Length != 0, micFault.Length != 0, Interlocked.Read(ref journalBytes))); } catch { }
     }
     internal static bool PacketHealthTimedOut(ulong current, ulong lastPacketAt)
     {

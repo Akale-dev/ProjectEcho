@@ -1,4 +1,6 @@
 {
+  "长时间录音": "Long recording",
+  "录音索引已接近 2 GiB。可以继续录音，之后打开或混音可能需要较长时间。": "The recording index is approaching 2 GiB. You can keep recording. Opening or mixing this meeting may take longer.",
   "录音尚未完成保存": "Recording was not finalized",
   "请先在会议详情中创建恢复副本，再打开副本生成混音。": "Create a recovery copy in meeting details, then open the copy to generate a mix.",
   "录音中 · 来源故障": "Recording · Source fault",

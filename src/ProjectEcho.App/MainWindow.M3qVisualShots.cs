@@ -487,6 +487,7 @@ public partial class MainWindow
                 "会议、录音与转写将移到数据目录内的 DeletedMeetings，可从该目录恢复。", UiText.T("删除"), UiText.T("取消"), destructive: true));
             await SaveDialogAsync("24-dialog-notice-light.png", AppDialog.Preview(this, UiText.T("当前字幕版本没有发现时间戳错误。"), null, UiText.T("好"), null, destructive: false));
             await SaveDialogAsync("46-recovery-before-mix.png", AppDialog.Preview(this, UiText.T(RecoveryMixNotice), null, UiText.T("好"), null, false));
+            await SaveDialogAsync("47-large-index.png", AppDialog.Preview(this, UiText.T(LargeIndexNotice), null, UiText.T("好"), null, false));
             useDarkTheme = true; ApplyVisualTheme();
             await SaveDialogAsync("25-dialog-unsaved-dark.png", AppDialog.Preview(this, UiText.F($"还有 {2} 个字幕版本的修改未保存"), UiText.T("关闭后这些修改会丢失。"),
                 UiText.T("放弃并关闭"), UiText.T("返回"), destructive: true));

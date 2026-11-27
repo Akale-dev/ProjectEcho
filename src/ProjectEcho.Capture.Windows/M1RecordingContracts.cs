@@ -8,7 +8,7 @@ public sealed record RecordingAck(string RequestId, string Operation, bool Pause
     long EffectiveSessionUs, string? Message = null, RecordingAutoStopOptions? AutoStopSettings = null);
 public sealed record RecordingHealth(long ElapsedUs, bool Paused, bool MicrophoneEnabled,
     float RemotePeak, float MicPeak, long RemoteFrames, long MicFrames, string RemoteStatus, string MicStatus,
-    long LastCheckpointUs, long AvailableBytes, bool RemoteFaulted = false, bool MicrophoneFaulted = false);
+    long LastCheckpointUs, long AvailableBytes, bool RemoteFaulted = false, bool MicrophoneFaulted = false, long JournalBytes = 0);
 public sealed record RecordingResult(string SessionDirectory, string ManifestPath, bool StorageComplete,
     long DurationUs, IReadOnlyList<string> Warnings, RecordingDiagnostics? Diagnostics = null,
     RecordingAutoStopInfo? AutoStop = null);

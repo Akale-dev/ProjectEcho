@@ -21,6 +21,8 @@ internal static partial class M31ReviewTests
         Test(1, "idle Host receives heartbeats and dispatches events while UI is stalled", () => StalledDispatcher(output));
         Test(4, "active process tree survives a vanished audio child and rejects a changed root", ActiveTree);
         Test(2, "checkpoint-only recovery copy can mix and leaves the source byte-identical", () => RecoverAndMix(output));
+        Test(3, "read full legacy and delta checkpoints, including unchanged and omitted watermarks", () => CheckpointVersions(output));
+        if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 
     private static void RecoverAndMix(string output)

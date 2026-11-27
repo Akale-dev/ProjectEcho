@@ -24,8 +24,9 @@ public sealed record M1RecoveryProgress(string Stage, long Completed, long? Tota
 /// <summary>Reconstructs only checkpoint-confirmed PCM using the on-disk journal, never live capture state.</summary>
 public static class M1Recovery
 {
-    private const long MaximumJournalBytes = 2L * 1024 * 1024 * 1024;
-    private const int MaximumRecords = 4_000_000, MaximumLineBytes = 1_048_576;
+    // Two 1 ms streams across the eight-hour recording limit plus checkpoint/control headroom.
+    private const long MaximumRecords = 8L * 3600 * 2100;
+    private const int MaximumLineBytes = 1_048_576;
 
     public static M1RecoveryResult Read(string directory, CancellationToken cancellationToken = default) =>
         Read(directory, cancellationToken, null);
@@ -36,13 +37,14 @@ public static class M1Recovery
         var reporter = new RecoveryProgressReporter(progress, cancellationToken);
         directory = Path.GetFullPath(directory); M1Paths.NoReparseAncestors(directory);
         string index = M1Paths.Resolve(directory, "journal/capture-index.jsonl");
-        if (new FileInfo(index).Length > MaximumJournalBytes) throw new InvalidDataException("索引超过离线恢复读取上限。");
         var issues = new List<string>();
         var captureWarnings = new List<string>();
         var segments = new Dictionary<string, Segment>(StringComparer.Ordinal);
         var chunks = new Dictionary<string, Chunk>(StringComparer.Ordinal);
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, Watermark>? checkpoint = null;
+        var changedChunks = new HashSet<string>(StringComparer.Ordinal);
+        bool deltaCheckpoints = false;
         bool checkpointHasObservedTime = false;
         long expected = 0, lastCheckpoint = -1, duration = 0, checkpointDuration = 0, previousObservationUs = 0;
         ulong epoch = 0; DateTimeOffset started = default;
@@ -63,7 +65,12 @@ public static class M1Recovery
                 switch (type)
                 {
                     case "session":
-                        if (expected != 0 || S(data, "storageVersion") != "m1-recording-1") throw new InvalidDataException("不是支持的 M1 session。");
+                        if (expected != 0) throw new InvalidDataException("重复的 session。");
+                        deltaCheckpoints = S(data, "storageVersion") switch
+                        {
+                            "m1-recording-1" => false, "m1-recording-2" => true,
+                            _ => throw new InvalidDataException("不支持的采集索引版本。")
+                        };
                         timelinePolicy = data.TryGetProperty("timelinePolicy", out _) ? S(data, "timelinePolicy") : RecordingTimeline.Elapsed;
                         RecordingTimeline.Validate(timelinePolicy);
                         epoch = U(data, "epochQpc100ns"); started = data.GetProperty("startedAtUtc").GetDateTimeOffset();
@@ -170,6 +177,7 @@ public static class M1Recovery
                         else if (declaredGap != 0 || clockJitter != 0 || segment.AnchorQpc != (valid ? qpc : null) || segment.AnchorDevice != (valid && deviceValid ? device : null) ||
                             segment.AnchorUs != sessionUs || segment.AnchorQuality != quality) throw new InvalidDataException("segment 锚点不是首包实际位置。");
                         chunk.Packets.Add(packet); chunk.Frames += count; segment.Last = packet; segment.LastSequence = expected;
+                        changedChunks.Add(chunkId);
                         if (valid) segment.MaximumEnd = Int128.Max(segment.MaximumEnd, (Int128)qpc * segment.Format.SampleRate +
                             (Int128)(offset + count) * AudioClock.UnitsPerSecond);
                         else segment.HasInvalidTimestamp = true;
@@ -228,8 +236,12 @@ public static class M1Recovery
                                 throw new InvalidDataException("checkpoint 没有对应完整连续 packet 索引。");
                             candidate.Add(id, new(frames, bytesCount, dataOffset, hash, chunk.Packets.Count));
                         }
-                        if (candidate.Count != chunks.Count) throw new InvalidDataException("checkpoint 遗漏 chunk。");
-                        checkpoint = candidate; lastCheckpoint = expected; checkpointDuration = Math.Max(duration, checked(observed * 10)); previousObservationUs = observed;
+                        if (!changedChunks.IsSubsetOf(candidate.Keys) || (!deltaCheckpoints && candidate.Count != chunks.Count))
+                            throw new InvalidDataException("checkpoint 遗漏 chunk。");
+                        long confirmedDuration = Math.Max(duration, checked(observed * 10));
+                        if (!deltaCheckpoints || checkpoint is null) checkpoint = candidate;
+                        else foreach (var (id, mark) in candidate) checkpoint[id] = mark;
+                        changedChunks.Clear(); lastCheckpoint = expected; checkpointDuration = confirmedDuration; previousObservationUs = observed;
                         checkpointHasObservedTime = hasObservedTime;
                         break;
                     }
@@ -264,7 +276,8 @@ public static class M1Recovery
                 if (HashBytes(stream, water.Bytes, cancellationToken, bytes =>
                     { pcmCompleted += bytes; reporter.Report("pcm", pcmCompleted, pcmTotal); }) != water.Hash)
                     throw new InvalidDataException("已确认PCM哈希不匹配，存在损坏。");
-                tracks.Add(new(chunk.Segment.SourceId, file, chunk.Segment.Format, water.Frames, chunk.Packets.Take(water.PacketCount).ToArray(),
+                chunk.Packets.RemoveRange(water.PacketCount, chunk.Packets.Count - water.PacketCount);
+                tracks.Add(new(chunk.Segment.SourceId, file, chunk.Segment.Format, water.Frames, chunk.Packets.AsReadOnly(),
                     chunk.Segment.Id, chunk.Segment.ProcessingMode, chunk.Segment.ExcludedPause100ns));
                 verifiedChunks.Add(file, (id, water.Hash));
             }
@@ -477,15 +490,17 @@ public static class M1Recovery
         while ((count = stream.Read(buffer)) != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            for (int i = 0; i < count; i++)
+            for (int start = 0; start < count;)
             {
-                if (buffer[i] == 10)
-                {
-                    byte[] bytes = line.ToArray(); line.SetLength(0);
-                    if (bytes.Length == 0) throw new InvalidDataException("空索引行。");
-                    utf8.GetCharCount(bytes); yield return bytes;
-                }
-                else { if (line.Length >= MaximumLineBytes) throw new InvalidDataException("索引行超过上限。"); line.WriteByte(buffer[i]); }
+                int newline = Array.IndexOf(buffer, (byte)10, start, count - start);
+                int length = (newline < 0 ? count : newline) - start;
+                if (line.Length + length > MaximumLineBytes) throw new InvalidDataException("索引行超过上限。");
+                line.Write(buffer, start, length);
+                if (newline < 0) break;
+                byte[] bytes = line.ToArray(); line.SetLength(0);
+                if (bytes.Length == 0) throw new InvalidDataException("空索引行。");
+                utf8.GetCharCount(bytes); yield return bytes;
+                start = newline + 1;
             }
             bytesRead += count;
             progress?.Invoke(bytesRead, totalBytes);
