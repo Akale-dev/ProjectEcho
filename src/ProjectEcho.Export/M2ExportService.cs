@@ -32,7 +32,6 @@ public static class M2ExportService
         cancellationToken.ThrowIfCancellationRequested(); string source = M2FileSafety.FullPath(sessionDirectory);
         var reporter = new MixProgressReporter(progress); reporter.Report(MixStages.Preparing, 0, null, true);
         var locks = new List<FileStream>(); var generated = new List<string>(); string? outputDirectory = null;
-        bool waveFinalized = false;
         try
         {
             // Sharing excludes writers/deletion throughout verification and rendering.
@@ -76,7 +75,7 @@ public static class M2ExportService
             var peakProtection = TruePeakProtection.ProtectWave(partial, protectedWave, cancellationToken, progress);
             ValidateTruePeak(peakProtection.After, frames);
             M2FileSafety.DeleteGenerated(outputDirectory, partial);
-            M2FileSafety.NoReparse(wave); File.Move(protectedWave, wave, false); waveFinalized = true;
+            M2FileSafety.NoReparse(wave); File.Move(protectedWave, wave, false);
             string waveHash = M2FileSafety.Hash(wave, cancellationToken, (done, total) => reporter.Report(MixStages.Hashing, done, total));
             var warnings = capture.Warnings.Concat(new[]
             {
@@ -129,7 +128,8 @@ public static class M2ExportService
                     truePeak = encoded.TruePeak, appliedGain = encoded.AppliedGain, encodingAttempts = encoded.EncodingAttempts,
                     containerTimeline = encoded.ContainerTimeline, mp3Timeline = encoded.Mp3Timeline }, warnings
             }, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested(); reporter.Report(MixStages.Completed, 0, null, true);
+            // Atomic publication of render.json commits this complete, reopenable render.
+            reporter.Report(MixStages.Completed, 0, null, true);
             return new(wave, compressed, outputDirectory, MixFormat.SampleRate, frames, capture.Duration100ns / 10, warnings)
                 { WaveSha256 = waveHash, CompressedSha256 = compressedHash, SourceStorageComplete = recovery.IsCleanEnd,
                     WaveTruePeak = peakProtection.After, WaveAppliedGain = renderLevel.AppliedGain * peakProtection.AppliedGain };
@@ -137,9 +137,11 @@ public static class M2ExportService
         catch
         {
             if (outputDirectory is not null)
-                foreach (string path in generated)
-                    if (!(waveFinalized && Path.GetFileName(path) == "mixed_full.wav"))
-                        M2FileSafety.DeleteGenerated(outputDirectory, path);
+            {
+                foreach (string path in generated) M2FileSafety.DeleteGenerated(outputDirectory, path);
+                M2FileSafety.NoReparse(outputDirectory);
+                if (!Directory.EnumerateFileSystemEntries(outputDirectory).Any()) Directory.Delete(outputDirectory);
+            }
             throw;
         }
         finally { foreach (var file in locks) file.Dispose(); }

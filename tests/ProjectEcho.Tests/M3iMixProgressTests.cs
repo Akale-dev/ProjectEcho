@@ -45,6 +45,22 @@ internal static class M3iMixProgressTests
             Need(M1Recovery.Read(meeting).IsCleanEnd,"Cancelled mix altered originals.");
         }
     }
+    internal static void CancelFinalHash(string root)
+    {
+        string meeting = Fixture(root, "cancel-final-hash");
+        var previous = M2ExportService.RenderMeeting(meeting, null);
+        using var cancellation = new CancellationTokenSource();
+        var observer = new ObserverProgress(p => { if (p.Stage == MixStages.Hashing) cancellation.Cancel(); });
+        try { M2ExportService.RenderMeeting(meeting, null, cancellation.Token, observer); }
+        catch (OperationCanceledException)
+        {
+            Need(Directory.GetDirectories(Path.Combine(meeting, "derived")).SequenceEqual([previous.Directory]) &&
+                File.Exists(previous.WavePath) && M1Recovery.Read(meeting).IsCleanEnd, "Final-hash cancellation left an unpublished render.");
+            return;
+        }
+        throw new InvalidDataException("The final hash cancellation was ignored.");
+    }
+
     private static void Unknown()
     {
         byte[] pcm=new byte[2048];for(int i=0;i<pcm.Length;i+=2)BitConverter.TryWriteBytes(pcm.AsSpan(i,2),(short)(i%100));
