@@ -121,6 +121,31 @@ internal static class M1RecordingTests
         }
     }
 
+    internal static void InvalidatedDevice(string output)
+    {
+        foreach (string missing in new[] { "mic", "remote" })
+        {
+            var factory = new FakeFactory(); var clock = new TestClock();
+            var session = new RecordingSession(factory, clock.Read, _ => 1L << 40);
+            try
+            {
+                string directory = Path.Combine(output, "invalidated-" + missing);
+                var options = Options(directory);
+                Await(session.StartAsync(options with { Selection = options.Selection with { MicrophoneEnabled = true } }));
+                var lost = factory.Source(missing, 0); var peer = factory.Source(missing == "mic" ? "remote" : "mic", 0);
+                lost.DeviceInvalidated = true;
+                Wait(() => lost.DisposeCalls == 1, "Invalidated source was not released.");
+                clock.Set(Epoch + 300000);
+                peer.Push(Block(Epoch + 100000, 480, 480, 100));
+                Wait(() => peer.Emitted == 1 || session.Completion.IsCompleted, "Surviving source did not advance.");
+                Require(!session.Completion.IsCompleted && peer.Emitted == 1 && peer.StopCalls == 0 &&
+                    factory.MicOpenCount == 1 && factory.RemoteOpenCount == 1, "Invalidation stopped or replaced the other source.");
+                Require(!Await(session.StopAsync()).StorageComplete, "Invalidated source was promoted to complete.");
+            }
+            finally { Await(session.DisposeAsync().AsTask()); }
+        }
+    }
+
     private static void Lifecycle(string directory)
     {
         var clock = new TestClock();
@@ -667,6 +692,7 @@ internal static class M1RecordingTests
         public int StopCalls => Volatile.Read(ref stops);
         public int DisposeCalls => Volatile.Read(ref disposes);
         public bool BlockStop, ThrowOnStop, ThrowOnDispose;
+        public volatile bool DeviceInvalidated;
         public ManualResetEventSlim StopEntered { get; } = new();
         public ManualResetEventSlim AllowStop { get; } = new();
         public void Push(RecordingBlock block) => blocks.Enqueue(block);
@@ -674,12 +700,14 @@ internal static class M1RecordingTests
         public void Stop()
         {
             Interlocked.Increment(ref stops); StopEntered.Set();
+            if (DeviceInvalidated) throw new System.Runtime.InteropServices.COMException("synthetic device invalidated", unchecked((int)0x88890004));
             if (BlockStop && !AllowStop.Wait(Timeout)) throw new TimeoutException("Synthetic Stop gate timed out.");
             if (ThrowOnStop) throw new IOException("Synthetic source Stop failure.");
         }
         public RecordingBlock? Read(ulong epochQpc100ns, ulong? cutoffQpc100ns)
         {
             Interlocked.Increment(ref readCalls);
+            if (DeviceInvalidated) throw new System.Runtime.InteropServices.COMException("synthetic device invalidated", unchecked((int)0x88890004));
             Require(StartCalls == 1 && DisposeCalls == 0, "Read occurred before Start or after Dispose.");
             if (!blocks.TryDequeue(out var block)) return null;
             // Deliberately return the whole in-memory block, exercising production's second boundary filter.

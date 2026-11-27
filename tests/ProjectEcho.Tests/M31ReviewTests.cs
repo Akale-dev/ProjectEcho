@@ -40,6 +40,7 @@ internal static partial class M31ReviewTests
         Test(16, "cancelling the final mix hash removes the unpublished mix only", () => M3iMixProgressTests.CancelFinalHash(output));
         Test(17, "slow disk does not expire the process identity deadline", () => M1ValidationIsolationTests.DiskDelay(Path.Combine(output, "separate-deadlines")));
         Test(17, "delayed Host exit remains observable after the initial deadline", DelayedHostExit);
+        Test(18, "confirmed device invalidation releases only the failed track", () => M1RecordingTests.InvalidatedDevice(output));
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 

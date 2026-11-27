@@ -579,7 +579,10 @@ public sealed class RecordingSession : IAsyncDisposable
                     Interlocked.Read(ref queuedBytes) <= MaximumQueuedPcmBytes - CapturePacketScratch.MaximumBytes);
                 if (writerError is not null) throw new IOException("写盘失败。", writerError);
             }
-            var block = source.Source.Read(epoch, cutoff);
+            RecordingBlock? block;
+            try { block = source.Source.Read(epoch, cutoff); }
+            catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == DeviceInvalidatedHResult)
+            { source.DeviceInvalidated = true; throw; }
             if (block is null) return;
             if (!block.TimestampValid || (block.Flags & 4) != 0 || block.QpcPosition100ns < epoch)
             {
@@ -759,6 +762,8 @@ public sealed class RecordingSession : IAsyncDisposable
         if (activeEnd > 0) autoStopMonitor!.Observe(PacketEnd(source, block, previous + activeEnd), 1);
     }
 
+    private const int DeviceInvalidatedHResult = unchecked((int)0x88890004); // AUDCLNT_E_DEVICE_INVALIDATED
+
     private ulong CloseSources(IReadOnlyList<Live> selected, string operation, string requestId)
     {
         bool stopUnconfirmed = false;
@@ -768,6 +773,9 @@ public sealed class RecordingSession : IAsyncDisposable
             if (source.Started)
             {
                 try { source.Source.Stop(); }
+                catch (System.Runtime.InteropServices.COMException ex) when (source.DeviceInvalidated &&
+                    requestId == "source-fault" && operation == "stop" && ex.HResult == DeviceInvalidatedHResult)
+                { /* The same native client has reported device invalidation on both Read and Stop. Dispose must still succeed. */ }
                 catch (Exception ex) { source.StopFailed = true; captureFault = true; stopUnconfirmed = true; warnings.Enqueue(source.Source.Id + " 停采失败：" + ex.Message); }
             }
             source.Cutoff = now();
@@ -787,7 +795,7 @@ public sealed class RecordingSession : IAsyncDisposable
                 SetSegmentOffset(source, recordingClock.ExcludedAtFrozenBoundary(source.Cutoff));
             try
             {
-                if (source.Started && !source.StopFailed) Drain(source, source.Cutoff, 1024);
+                if (source.Started && !source.StopFailed && !source.DeviceInvalidated) Drain(source, source.Cutoff, 1024);
                 PublishPending(source, source.Cutoff, true);
             }
             catch (Exception ex) { captureFault = true; warnings.Enqueue(source.Source.Id + " 尾包未完整处理：" + ex.Message); }
@@ -937,6 +945,7 @@ public sealed class RecordingSession : IAsyncDisposable
         public long AmbiguousFrames, UnmappedGapFrames;
         public ulong LastStoredEnd;
         public bool ReportedTimestampGap;
+        public bool DeviceInvalidated;
         public Queue<RecordingBlock> Pending { get; } = new();
         public bool Prepared, Started, StopFailed, DeviceLimited, DeviceClockAnomaly, SeenPacket, LastSilent, ObservedSound;
         public bool AllDevicePositionsZero = true;
