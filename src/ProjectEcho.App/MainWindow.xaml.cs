@@ -1001,7 +1001,7 @@ public partial class MainWindow : Window
         // file work has unwound, never while this Closing event is on the stack.
         e.Cancel = true;
         if (windowCloseWork is not null) return;
-        if (!closeAfterSave && (!ConfirmDiscardTranscriptDrafts() || !ConfirmCloseWithReservation())) return;
+        if (!closeAfterSave && (!ConfirmDiscardTranscriptDrafts() || !ConfirmCloseWithReservation() || !ConfirmCancelJobsOnClose())) return;
         if (!SessionRules.CanStart(state))
         {
             if (state == SessionState.Stopping)
@@ -1024,6 +1024,17 @@ public partial class MainWindow : Window
         CancelBackgroundForClose();
         UpdateControls();
         windowCloseWork = FinishWindowCloseAsync();
+    }
+
+    private bool ConfirmCancelJobsOnClose()
+    {
+        var jobs = new List<string>();
+        if (recognitionCancellation is not null) jobs.Add(UiText.T("本地识别"));
+        if (pendingMixes.Count > 0 || (exportBusy && activeProcessingLogCategory == "mix")) jobs.Add(UiText.T("混音"));
+        if (exportBusy && activeProcessingLogCategory == "export") jobs.Add(UiText.T("音频导出"));
+        return jobs.Count == 0 || AppDialog.Confirm(this, UiText.T("后台任务仍在运行"),
+            UiText.T("关闭窗口会取消以下任务。") + "\n" + string.Join("\n", jobs),
+            UiText.T("取消任务并关闭"), UiText.T("返回"), confirmIsDefault: false);
     }
 
     private async Task FinishWindowCloseAsync()

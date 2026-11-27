@@ -75,6 +75,23 @@ public partial class MainWindow
                 throw new InvalidDataException("The real file pipeline did not reach the held encoder stage.");
             var heldWork = backgroundWork;
             pendingMixes.Enqueue(Path.Combine(fixture, "must-not-start-after-close"));
+            bool answered = false;
+            void AnswerTaskDialog(bool confirm)
+            {
+                _ = Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var dialog = Application.Current.Windows.OfType<AppDialog>().SingleOrDefault();
+                    if (dialog is null) return;
+                    var buttons = M3dVisualChildren<System.Windows.Controls.Button>(dialog).ToArray();
+                    var back = buttons.Single(b => b.IsCancel);
+                    answered = back.IsDefault && buttons.Any(b => Equals(b.Content, UiText.T("取消任务并关闭")));
+                    (confirm ? buttons.Single(b => !b.IsCancel) : back).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                }));
+            }
+            AnswerTaskDialog(false); Close();
+            if (!answered || windowCloseWork is not null || encoder.CancellationSeen.Task.IsCompleted || !IsVisible)
+                throw new InvalidDataException("Declining the task close prompt did not preserve the active job.");
+            answered = false; AnswerTaskDialog(true);
             Close();
             var firstClose = windowCloseWork ?? throw new InvalidDataException("Close did not register its cleanup task.");
             await encoder.CancellationSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));

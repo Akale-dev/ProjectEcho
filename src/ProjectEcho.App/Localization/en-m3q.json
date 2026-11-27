@@ -1,4 +1,9 @@
 {
+  "混音": "Mixing",
+  "后台任务仍在运行": "Background tasks are running",
+  "关闭窗口会取消以下任务。": "Closing the window will cancel these tasks.",
+  "取消任务并关闭": "Cancel tasks and close",
+  "音频导出": "Audio export",
   "界面操作未完成，请重试。": "The action did not finish. Please try again.",
   "长时间录音": "Long recording",
   "录音索引已接近 2 GiB。可以继续录音，之后打开或混音可能需要较长时间。": "The recording index is approaching 2 GiB. You can keep recording. Opening or mixing this meeting may take longer.",

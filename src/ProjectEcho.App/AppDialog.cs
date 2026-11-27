@@ -118,6 +118,6 @@ internal sealed class AppDialog : Window
     }
 
     /// <summary>Unshown instance for design screenshots only.</summary>
-    internal static Window Preview(Window owner, string heading, string? detail, string confirmText, string? cancelText, bool destructive) =>
-        new AppDialog(owner, heading, detail, confirmText, cancelText, destructive, true);
+    internal static Window Preview(Window owner, string heading, string? detail, string confirmText, string? cancelText, bool destructive,
+        bool confirmIsDefault = true) => new AppDialog(owner, heading, detail, confirmText, cancelText, destructive, confirmIsDefault);
 }
