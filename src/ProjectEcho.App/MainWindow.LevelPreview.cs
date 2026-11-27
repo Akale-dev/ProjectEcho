@@ -135,8 +135,11 @@ public partial class MainWindow
         } + note;
     }
 
+    private bool recordingSourceFaulted;
+
     private void ResetRecordingLevelCounters()
     {
+        recordingSourceFaulted = false;
         ResetLevelMeterDisplay();
         RemoteHealth.Text = UiText.T("暂无声音");
         MicHealth.Text = UiText.T("暂无声音");

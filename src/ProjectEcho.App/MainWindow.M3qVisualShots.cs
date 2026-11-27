@@ -335,6 +335,14 @@ public partial class MainWindow
             SetLevelMeterTargets(.08, .03);
             for (int frame = 0; frame < 6; frame++) await RenderAsync();
             Save("04-record-live-light.png");
+            var liveHealth = new RecordingHealth(elapsedUs, false, true, 0, .1f, 100, 100, "", "", 0, 1000000);
+            HandleHostEvent(new(1, "", "", "health", Health: liveHealth with { RemoteFaulted = true }));
+            Need(RecorderStateText.Text == "录音中 · 来源故障" && RemoteHealth.Text == "远端来源故障", "A remote fault was hidden.");
+            await RenderAsync(); Save("44-remote-source-fault.png");
+            HandleHostEvent(new(1, "", "", "health", Health: liveHealth with { MicrophoneFaulted = true }));
+            Need(MicHealth.Text == "麦克风来源故障" && SessionStateText.Text.Contains("来源故障"), "A microphone fault was hidden.");
+            await RenderAsync(); Save("45-microphone-source-fault.png");
+            HandleHostEvent(new(1, "", "", "health", Health: liveHealth));
             bool Defensive() => M3dVisualChildren<System.Windows.Controls.TextBlock>(RecordingStateCard).Concat(M3dVisualChildren<System.Windows.Controls.TextBlock>(RecordingSourceCard))
                 .Where(text => text.IsVisible).Any(text => text.Text.Contains("不采集") || text.Text.Contains("不等于") || text.Text.Contains("不代表") || text.Text.Contains("不保存"));
             Need(RecordingTimerDisplay == "00:24:17.00" && !Defensive(), "The live recording page still shows wording about what a state does not do.");

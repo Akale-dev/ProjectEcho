@@ -6,6 +6,7 @@ internal sealed record CaptureValidationResult(string? RemoteSegmentId, long Ava
     Exception? DiskError, Exception? RemoteError)
 {
     internal TimeSpan Elapsed { get; init; }
+    internal bool OriginalAudioChildGone { get; init; }
 }
 
 /// <summary>

@@ -218,6 +218,7 @@ public partial class MainWindow : Window
         : pendingControl == "resume" ? UiText.T("正在恢复…")
         : state switch
         {
+            SessionState.Recording when recordingSourceFaulted => UiText.T("录音中 · 来源故障"),
             SessionState.Recording => isTrial ? UiText.T("正在进行 10 秒试录") : UiText.T("正在录音"),
             SessionState.Paused => UiText.T("已暂停"),
             SessionState.Saved => UiText.T("原轨已保存"),
@@ -378,13 +379,15 @@ public partial class MainWindow : Window
                 if (!stopRequested) SetStatus(value.Message ?? (isTrial ? UiText.T("正在试录") : UiText.T("正在录音")));
                 break;
             case "health" when value.Health is { } health && state is (SessionState.Recording or SessionState.Paused or SessionState.Stopping):
+                recordingSourceFaulted = health.RemoteFaulted || health.MicrophoneFaulted;
                 bool clockPaused = pausedRecordingElapsedUs is not null || state == SessionState.Paused;
                 if (!clockPaused && !health.Paused)
                 {
                     elapsedUs = Math.Max(elapsedUs, health.ElapsedUs);
                     SetLevelMeterTargets(health.RemotePeak, microphoneEnabled && health.MicrophoneEnabled ? health.MicPeak : 0);
-                    RemoteHealth.Text = UiText.F($"{MeterStatus(health.RemoteStatus)} · {health.RemoteFrames:N0} 帧");
-                    if (!microphoneEnabled) MicHealth.Text = UiText.T("已关闭");
+                    RemoteHealth.Text = health.RemoteFaulted ? UiText.T("远端来源故障") : UiText.F($"{MeterStatus(health.RemoteStatus)} · {health.RemoteFrames:N0} 帧");
+                    if (health.MicrophoneFaulted) MicHealth.Text = UiText.T("麦克风来源故障");
+                    else if (!microphoneEnabled) MicHealth.Text = UiText.T("已关闭");
                     else if (health.MicrophoneEnabled) MicHealth.Text = UiText.F($"{MeterStatus(health.MicStatus)} · {health.MicFrames:N0} 帧");
                 }
                 else if (clockPaused) ShowPausedCaptureHealth();

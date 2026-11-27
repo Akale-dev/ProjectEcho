@@ -1,4 +1,8 @@
 {
+  "录音中 · 来源故障": "Recording · Source fault",
+  "远端来源故障": "Remote source failed",
+  "麦克风来源故障": "Microphone source failed",
+  "最初发声的子进程已退出，继续采集已确认的根进程树。": "The original audio child exited. Recording continues within the selected process tree.",
   "主题": "Theme",
   "会议日志": "Meeting log",
   "关闭": "Close",

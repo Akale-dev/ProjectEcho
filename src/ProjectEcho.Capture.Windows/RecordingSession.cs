@@ -121,15 +121,21 @@ public sealed class RecordingSession : IAsyncDisposable
             var writerReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             writer = Task.Run(() => WriterMain(directory, writerReady));
             writerReady.Task.GetAwaiter().GetResult();
+            bool childGone = false, childChangeReported = false;
             validation = new CaptureValidationWorker(segmentId =>
             {
                 long remaining = 0; Exception? diskFailure = null, identityFailure = null;
                 try { remaining = freeBytes(directory); } catch (Exception ex) { diskFailure = ex; }
                 if (diskFailure is null && segmentId is not null && validation?.IsStopped != true)
                 {
-                    try { factory.ValidateRemote(options.Selection); } catch (Exception ex) { identityFailure = ex; }
+                    try
+                    {
+                        factory.ValidateRemote(options.Selection);
+                        childGone |= !childGone && factory.OriginalAudioChildGone(options.Selection);
+                    }
+                    catch (Exception ex) { identityFailure = ex; }
                 }
-                return new(segmentId, remaining, diskFailure, identityFailure);
+                return new(segmentId, remaining, diskFailure, identityFailure) { OriginalAudioChildGone = childGone };
             });
             if (!synthetic && options.EnableMultimediaScheduling)
             {
@@ -173,6 +179,11 @@ public sealed class RecordingSession : IAsyncDisposable
                     {
                         if (selectedProcess?.HasExited == true) { RequestAutomaticStop("source_process_exited"); break; }
                         FailSource(validatedSource, sourceError);
+                    }
+                    else if (validatedSource is not null && validationResult.OriginalAudioChildGone && !childChangeReported)
+                    {
+                        childChangeReported = true;
+                        warnings.Enqueue("最初发声的子进程已退出，继续采集已确认的根进程树。");
                     }
                 }
                 if (validation.HasTimedOut(TimeSpan.FromSeconds(2)))
@@ -811,7 +822,7 @@ public sealed class RecordingSession : IAsyncDisposable
         try { HealthChanged?.Invoke(new(Us(current), paused, micEnabled, remote?.Peak ?? 0, mic?.Peak ?? 0,
             Interlocked.Read(ref remoteFrames), Interlocked.Read(ref micFrames), Status(remote, remoteFault, true),
             pendingMicrophoneControl is not null ? "麦克风正在初始化，尚未开始采集" : Status(mic, micFault, micEnabled),
-            Interlocked.Read(ref savedUs), available)); } catch { }
+            Interlocked.Read(ref savedUs), available, remoteFault.Length != 0, micFault.Length != 0)); } catch { }
     }
     internal static bool PacketHealthTimedOut(ulong current, ulong lastPacketAt)
     {

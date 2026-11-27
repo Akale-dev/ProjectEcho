@@ -21,8 +21,11 @@ internal sealed class RecordingSourceFactory : IRecordingSourceFactory
     }
     public void ValidateRemote(CaptureOptions options)
     {
-        if (options.Mode == SourceMode.ProcessTree) SourceDiscovery.ValidateSource(options.ProcessSource!);
+        if (options.Mode == SourceMode.ProcessTree) SourceDiscovery.ValidateRoot(options.ProcessSource!.Root);
     }
+    public bool OriginalAudioChildGone(CaptureOptions options) =>
+        options.Mode == SourceMode.ProcessTree && options.ProcessSource is { } source &&
+        source.Root.ProcessId != source.AudioProcess.ProcessId && !SourceDiscovery.IdentityMatches(source.AudioProcess);
     public IRecordingAudioSource OpenRemote(CaptureOptions options)
     {
         if (options.Mode == SourceMode.EndpointLoopback)

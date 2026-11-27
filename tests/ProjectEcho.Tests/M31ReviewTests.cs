@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using System.Diagnostics;
 using ProjectEcho.App;
 using ProjectEcho.Capture.Windows;
 using ProjectEcho.CaptureHost;
@@ -14,6 +15,39 @@ internal static partial class M31ReviewTests
         }
 
         Test(1, "idle Host receives heartbeats and dispatches events while UI is stalled", () => StalledDispatcher(output));
+        Test(4, "active process tree survives a vanished audio child and rejects a changed root", ActiveTree);
+    }
+
+    private static void ActiveTree()
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
+        };
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(M31ReviewTests).Assembly.Location);
+        start.ArgumentList.Add("--m3m-lifetime-child");
+        using var process = Process.Start(start)!;
+        try
+        {
+            var root = SourceDiscovery.TryIdentity(process.Id)!;
+            var gone = root with { ProcessId = int.MaxValue };
+            var source = new ProcessSource(root, gone, "", "", "", "");
+            var options = new CaptureOptions(SourceMode.ProcessTree, source, null, false, false, null, "", "");
+            var factory = new RecordingSourceFactory();
+            factory.ValidateRemote(options);
+            foreach (var wrong in new[] { gone, root with { StartTimeUtcTicks = root.StartTimeUtcTicks + 1 },
+                         root with { ExecutablePath = root.ExecutablePath + ".different" }, root with { Name = "explorer" } })
+            {
+                try { factory.ValidateRemote(options with { ProcessSource = source with { Root = wrong } }); }
+                catch (InvalidOperationException) { continue; }
+                throw new InvalidDataException("An unverified or broad root was accepted.");
+            }
+            try { SourceDiscovery.ValidateSource(source); }
+            catch (InvalidOperationException) { return; }
+            throw new InvalidDataException("Initial selection accepted an unverified audio child.");
+        }
+        finally { process.StandardInput.Close(); process.WaitForExit(5000); }
     }
 
     private static void StalledDispatcher(string output)

@@ -172,11 +172,18 @@ public static class SourceDiscovery
 
     public static void ValidateSource(ProcessSource source)
     {
-        if (IsBroadRoot(source.Root)) throw new InvalidOperationException("拒绝系统、shell 或本程序等范围过宽的进程树。");
-        if (!IdentityMatches(source.Root) || !IdentityMatches(source.AudioProcess))
+        ValidateRoot(source.Root);
+        if (!IdentityMatches(source.AudioProcess))
             throw new InvalidOperationException("来源已退出、身份不可读取或 PID 已复用；请刷新并重新选择。");
         if (!Ancestors(source.AudioProcess, ReadParents()).Any(x => x == source.Root))
             throw new InvalidOperationException("实际音频进程已不在所选进程树；请刷新并重新选择。");
+    }
+
+    internal static void ValidateRoot(ProcessIdentity root)
+    {
+        if (IsBroadRoot(root)) throw new InvalidOperationException("拒绝系统、shell 或本程序等范围过宽的进程树。");
+        if (!IdentityMatches(root))
+            throw new InvalidOperationException("来源已退出、身份不可读取或 PID 已复用；请刷新并重新选择。");
     }
 
     internal static MMDevice GetExactDevice(MMDeviceEnumerator enumerator, string? id, DataFlow flow)

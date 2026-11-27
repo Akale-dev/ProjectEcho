@@ -93,7 +93,7 @@ public sealed class CaptureSession : IAsyncDisposable
                 if (_writerError is not null) throw new IOException("写盘线程失败。", _writerError);
                 if (options.Mode == SourceMode.ProcessTree && Now100ns() >= identityCheckAt)
                 {
-                    SourceDiscovery.ValidateSource(options.ProcessSource!);
+                    SourceDiscovery.ValidateRoot(options.ProcessSource!.Root);
                     identityCheckAt = Now100ns() + 5_000_000;
                 }
                 foreach (var source in sources) Drain(source, null);
