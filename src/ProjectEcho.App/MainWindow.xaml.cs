@@ -25,7 +25,8 @@ public partial class MainWindow : Window
     private bool closeApproved;
     private Task? windowCloseWork;
     private Task recoveryWork = Task.CompletedTask;
-    private bool WindowCloseRequested => closeAfterSave || windowCloseWork is not null || closeApproved;
+    private bool systemEnding;
+    private bool WindowCloseRequested => closeAfterSave || windowCloseWork is not null || closeApproved || systemEnding;
     private bool refreshing;
     private bool preflighting;
     private Func<CaptureOptions, PreflightResult> recordingPreflight = SourceDiscovery.Preflight;
@@ -967,6 +968,30 @@ public partial class MainWindow : Window
             if (!createCopy) LogMeeting(selected, "diagnostic", RecoveryStatus.Text, DiagnosticLevel(RecoveryStatus.Text));
             recoveryBusy = false; UpdateControls();
         }
+    }
+
+    internal bool SaveForSessionEnding()
+    {
+        if (systemEnding) return false;
+        if (state is not (SessionState.Recording or SessionState.Paused or SessionState.Stopping)) return true;
+        systemEnding = true;
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        var startedAt = Stopwatch.StartNew();
+        timer.Tick += (_, _) =>
+        {
+            if (state != SessionState.Stopping || startedAt.Elapsed >= TimeSpan.FromSeconds(3)) frame.Continue = false;
+        };
+        try
+        {
+            Stop_Click(this, new RoutedEventArgs());
+            timer.Start();
+            // Windows expects a synchronous reply. Pump the normal Host callbacks until storage
+            // is confirmed. A slow save vetoes this query and continues in the open application.
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            return state is SessionState.Saved or SessionState.SavedIncomplete;
+        }
+        finally { timer.Stop(); systemEnding = false; UpdateControls(); }
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)

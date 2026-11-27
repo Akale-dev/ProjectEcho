@@ -26,6 +26,24 @@ public partial class MainWindow
         Directory.CreateDirectory(fixture);
         File.WriteAllText(Path.Combine(fixture, "SYNTHETIC_FIXTURE"), "Generated PCM and WPF close test only. No device, microphone, Host or playback.");
         dataRoot = fixture;
+        // Raise only WPF's managed notification. No OS sign-out, shutdown or capture occurs.
+        state = SessionState.Recording;
+        bool stopObserved = false;
+        var simulatedSave = Dispatcher.BeginInvoke(new Action(() =>
+        {
+            stopObserved = stopRequested && state == SessionState.Stopping;
+            state = SessionState.Saved;
+        }));
+        var ending = (SessionEndingCancelEventArgs)Activator.CreateInstance(typeof(SessionEndingCancelEventArgs),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+            null, [ReasonSessionEnding.Logoff], null)!;
+        try
+        {
+            typeof(Application).GetMethod("OnSessionEnding", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(Application.Current, [ending]);
+            if (!stopObserved || ending.Cancel) throw new InvalidDataException("Session ending did not request Stop and wait for the saved event.");
+        }
+        finally { simulatedSave.Abort(); state = SessionState.Idle; stopRequested = false; UpdateControls(); }
         string source = Path.Combine(RecordingsRoot, "synthetic-source");
         var encoder = new CloseGateEncoder();
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -39,6 +39,12 @@ public partial class App : Application
             testWindow.PrepareTranscriptDraftSmokeShutdown();
         Shutdown(exitCode);
     }
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        if (!e.Cancel && MainWindow is ProjectEcho.App.MainWindow window && !window.SaveForSessionEnding()) e.Cancel = true;
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         singleInstance?.Dispose();
