@@ -282,6 +282,12 @@ public partial class MainWindow
                 await fixture.FinishWindowCloseAsync(); await PumpAsync();
                 Need(!fixture.closeApproved && fixture.IsVisible && fixture.host is null && !failedOwner.Released,
                     "A failed preview release was incorrectly treated as successful window shutdown.");
+                var retainedMicrophone = failedOwner;
+                retainedMicrophone.FailRelease = false;
+                fixture.MicControlButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await fixture.levelPreviewTransition.WaitAsync(token); await PumpAsync();
+                Need(retainedMicrophone.Released && !fixture.microphonePreviewStopping && !fixture.microphonePreviewActive && fixture.host is null,
+                    "A confirmed preview release could not recover from the previous failure.");
                 return new { Status = "PASS", OwnershipRetained = true, NoFalseOff = true, NoHost = true,
                     CloseNotAcknowledged = true, Cleanup = "TEST-ONLY direct release of injected fake after disabling its fault; not a product recovery claim" };
             }

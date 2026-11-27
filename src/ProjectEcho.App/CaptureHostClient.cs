@@ -127,14 +127,15 @@ internal sealed class CaptureHostClient : IAsyncDisposable
         lifetime.Dispose();
     }
 
-    public async Task WaitForExitAsync()
+    public async Task WaitForExitAsync(Action? stillExiting = null)
     {
         if (process is null || process.HasExited) return;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException)
         {
-            throw new IOException("CaptureHost 尚未退出，无法确认已停采。已禁止新试录；请检查该进程。原件未删除。");
+            stillExiting?.Invoke();
+            await process.WaitForExitAsync();
         }
     }
 }

@@ -47,6 +47,25 @@ internal static class M1ValidationIsolationTests
         finally { release.Set(); if (!disposed) Await(session.DisposeAsync().AsTask()); returned.Wait(Timeout); }
     }
 
+    internal static void DiskDelay(string directory)
+    {
+        using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
+        var factory = new Factory(() => { }); var clock = new Clock(); int calls = 0;
+        long Disk(string _) { if (Interlocked.Increment(ref calls) > 1) { entered.Set(); release.Wait(Timeout); } return 1L << 40; }
+        var session = new RecordingSession(factory, clock.Read, Disk);
+        try
+        {
+            Await(session.StartAsync(Options(directory, mic: false)));
+            Need(entered.Wait(Timeout), "Disk worker did not enter.");
+            Thread.Sleep(2200);
+            factory.Remote.Push(Block(0)); clock.Set(Epoch + 100000);
+            Wait(() => factory.Remote.Emitted == 1 || session.Completion.IsCompleted, "No follow-up after disk delay.");
+            Need(!session.Completion.IsCompleted && factory.Remote.Stops == 0 && factory.Remote.Emitted == 1 &&
+                factory.ValidationCalls > 0, "A slow disk stopped the stream or suppressed identity checks.");
+        }
+        finally { release.Set(); Await(session.DisposeAsync().AsTask()); }
+    }
+
     private static void SlowDisk(string directory)
     {
         using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim(); using var returned = new ManualResetEventSlim();
@@ -63,7 +82,7 @@ internal static class M1ValidationIsolationTests
             factory.Remote.Push(Block(0)); clock.Set(Epoch + 100_000);
             Wait(() => factory.Remote.Emitted == 1, "慢磁盘查询饿死来源服务。", 750);
             clock.Set(Epoch + 10_000_000); Thread.Sleep(40);
-            Need(Volatile.Read(ref checks) == 2 && factory.ValidationCalls == 0, "磁盘查询重叠或磁盘查询未结束便误称身份验证。");
+            Need(Volatile.Read(ref checks) == 2 && factory.ValidationCalls > 0, "磁盘查询重叠或阻止了独立身份验证。");
             var timer = Stopwatch.StartNew(); var result = Await(session.StopAsync());
             Need(timer.Elapsed < TimeSpan.FromSeconds(1) && result.StorageComplete && !returned.IsSet, "停止依赖慢磁盘查询完成。");
             Await(session.DisposeAsync().AsTask()); disposed = true; release.Set(); Need(returned.Wait(Timeout), "迟到磁盘查询没有返回。");

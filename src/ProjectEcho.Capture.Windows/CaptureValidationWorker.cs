@@ -10,7 +10,7 @@ internal sealed record CaptureValidationResult(string? RemoteSegmentId, long Ava
 }
 
 /// <summary>
-/// Exactly one background thread and one request/result slot per CaptureHost recording.
+/// One background thread and one request/result slot per independent check.
 /// No PCM/device ownership, capture-event callback, join, or disposable wait handle.
 /// A blocked OS query cannot block Stop or spawn replacement validators.
 /// </summary>

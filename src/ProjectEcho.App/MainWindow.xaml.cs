@@ -173,7 +173,8 @@ public partial class MainWindow : Window
         var canControl = !WindowCloseRequested && !isTrial && !starting && pendingControl is null && state is (SessionState.Recording or SessionState.Paused);
         PauseButton.IsEnabled = canControl;
         PauseButton.Content = pendingControl == "pause" ? UiText.T("正在暂停…") : pendingControl == "resume" ? UiText.T("正在恢复…") : state == SessionState.Paused ? UiText.T("恢复录音") : UiText.T("暂停");
-        MicControlButton.IsEnabled = selectionEditable || (canControl && (microphoneEnabled || state == SessionState.Recording));
+        MicControlButton.IsEnabled = selectionEditable || (editable && microphonePreviewStopping && levelPreviewTransition.IsFaulted) ||
+            (canControl && (microphoneEnabled || state == SessionState.Recording));
         UpdateMicrophoneIcon(editable);
         BookmarkButton.IsEnabled = canControl;
         PlaybackButton.IsEnabled = !WindowCloseRequested && !deletingMeeting && SessionRules.CanPlayback(state) && (mixedPath is not null || CanRequestSavedMixPlayback);
@@ -356,7 +357,7 @@ public partial class MainWindow : Window
                 try
                 {
                     if (value.Kind == "error") await eventHost.DisposeAsync();
-                    else await eventHost.WaitForExitAsync();
+                    else await eventHost.WaitForExitAsync(() => SetStatus(UiText.T("捕获连接：等待 CaptureHost 退出确认")));
                 }
                 catch (Exception ex)
                 {
@@ -382,7 +383,7 @@ public partial class MainWindow : Window
                 if (!largeIndexNoticeShown && health.JournalBytes >= 1792L * 1024 * 1024 && state == SessionState.Recording)
                 {
                     largeIndexNoticeShown = true;
-                    Dispatcher.BeginInvoke(() =>
+                    _ = Dispatcher.BeginInvoke(() =>
                     {
                         if (ReferenceEquals(host, eventHost) && state == SessionState.Recording)
                             AppDialog.Inform(this, UiText.T("长时间录音"), UiText.T(LargeIndexNotice));
@@ -635,10 +636,10 @@ public partial class MainWindow : Window
         if (!MicControlButton.IsEnabled) return;
         if (SessionRules.CanStart(state))
         {
-            if (microphoneRequested)
+            if (microphoneRequested || microphonePreviewStopping)
             {
                 microphonePreviewStopping = true;
-                SetMicrophoneRequested(false); UpdateControls();
+                SetMicrophoneRequested(false); UpdateLevelPreview(retryRelease: true); UpdateControls();
                 try { await levelPreviewTransition; }
                 catch (Exception ex) { SetStatus(UiText.T("声音预览未确认停止：") + ex.Message); UpdateControls(); return; }
                 microphonePreviewStopping = false;
@@ -1006,7 +1007,7 @@ public partial class MainWindow : Window
         await Task.Yield();
         try
         {
-            UpdateLevelPreview();
+            UpdateLevelPreview(retryRelease: true);
             await levelPreviewTransition;
             FlushMeetingWhisperPrompt();
             player.Close();

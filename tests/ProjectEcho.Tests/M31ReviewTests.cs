@@ -38,6 +38,8 @@ internal static partial class M31ReviewTests
         Test(10, "failed Stop retains the actual later boundary in an incomplete manifest", () => M1RecordingTests.LateStopFailure(Path.Combine(output, "late-stop")));
         Test(13, "invalid API clock discards only ambiguous PCM and resumes on the original source", () => M1RecordingTests.TimestampGap(output));
         Test(16, "cancelling the final mix hash removes the unpublished mix only", () => M3iMixProgressTests.CancelFinalHash(output));
+        Test(17, "slow disk does not expire the process identity deadline", () => M1ValidationIsolationTests.DiskDelay(Path.Combine(output, "separate-deadlines")));
+        Test(17, "delayed Host exit remains observable after the initial deadline", DelayedHostExit);
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 
@@ -69,6 +71,22 @@ internal static partial class M31ReviewTests
         using var record = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(target, "recovery-result.json")));
         if (record.RootElement.TryGetProperty("result", out var result) && result.TryGetProperty("Tracks", out _))
             throw new InvalidDataException("Recovery receipt duplicated packet metadata.");
+    }
+
+    private static void DelayedHostExit()
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!)
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true };
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(M31ReviewTests).Assembly.Location);
+        start.ArgumentList.Add("--m3m-lifetime-child");
+        using var child = Process.Start(start)!;
+        var client = new CaptureHostClient();
+        typeof(CaptureHostClient).GetField("process", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(client, child);
+        var finish = Task.Run(async () => { await Task.Delay(16000); child.StandardInput.Close(); });
+        try { client.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult(); }
+        finally { finish.GetAwaiter().GetResult(); client.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
     }
 
     private static void ActiveTree()

@@ -29,10 +29,10 @@ public partial class MainWindow
         return new(ModeBox.SelectedIndex == 0 ? SourceMode.ProcessTree : SourceMode.EndpointLoopback, process, endpoint, mic);
     }
 
-    private void UpdateLevelPreview()
+    private void UpdateLevelPreview(bool retryRelease = false)
     {
         var selection = DesiredLevelPreview();
-        if (selection == levelPreviewSelection) return;
+        if (selection == levelPreviewSelection && !(retryRelease && levelPreviewTransition.IsFaulted)) return;
         levelPreviewSelection = selection;
         long generation = ++levelPreviewGeneration;
         Task previous = levelPreviewTransition;
@@ -45,7 +45,8 @@ public partial class MainWindow
         await Task.Yield();
         try
         {
-            await previous;
+            try { await previous; }
+            catch (Exception) when (previous.IsFaulted) { /* Retry release on the retained owner below. */ }
             if (levelPreview is { } old)
             {
                 // Retain the owner reference on failure. A failed release cannot
@@ -54,6 +55,7 @@ public partial class MainWindow
                 if (ReferenceEquals(levelPreview, old)) levelPreview = null;
             }
             microphonePreviewActive = false;
+            if (!microphoneRequested) microphonePreviewStopping = false;
             if (generation != levelPreviewGeneration) return;
             if (SessionRules.CanStart(state)) ResetRecordingLevelCounters();
             if (selection is not null && selection == DesiredLevelPreview())
@@ -72,6 +74,7 @@ public partial class MainWindow
             {
                 SetStatus(UiText.T("声音预览未确认停止：") + ex.Message);
                 MicHealth.Text = UiText.T("预览异常，请关闭麦克风或退出后重试");
+                _ = Dispatcher.BeginInvoke(new Action(UpdateControls));
             }
             throw;
         }

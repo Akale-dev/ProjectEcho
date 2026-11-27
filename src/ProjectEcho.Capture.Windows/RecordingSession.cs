@@ -100,6 +100,7 @@ public sealed class RecordingSession : IAsyncDisposable
         int gen0AtStart = GC.CollectionCount(0), gen1AtStart = GC.CollectionCount(1), gen2AtStart = GC.CollectionCount(2);
         TimeSpan gcPauseAtStart = GC.GetTotalPauseDuration();
         CaptureValidationWorker? validation = null;
+        CaptureValidationWorker? diskValidation = null;
         string directory = options.Selection.SessionDirectory;
         ulong end = 0;
         try
@@ -125,19 +126,19 @@ public sealed class RecordingSession : IAsyncDisposable
             bool childGone = false, childChangeReported = false;
             validation = new CaptureValidationWorker(segmentId =>
             {
-                long remaining = 0; Exception? diskFailure = null, identityFailure = null;
-                try { remaining = freeBytes(directory); } catch (Exception ex) { diskFailure = ex; }
-                if (diskFailure is null && segmentId is not null && validation?.IsStopped != true)
+                Exception? identityFailure = null;
+                if (segmentId is not null && validation?.IsStopped != true)
                 {
                     try
                     {
                         factory.ValidateRemote(options.Selection);
-                        childGone |= !childGone && factory.OriginalAudioChildGone(options.Selection);
+                        childGone = childGone || factory.OriginalAudioChildGone(options.Selection);
                     }
                     catch (Exception ex) { identityFailure = ex; }
                 }
-                return new(segmentId, remaining, diskFailure, identityFailure) { OriginalAudioChildGone = childGone };
+                return new(segmentId, 0, null, identityFailure) { OriginalAudioChildGone = childGone };
             });
+            diskValidation = new CaptureValidationWorker(_ => new(null, freeBytes(directory), null, null));
             if (!synthetic && options.EnableMultimediaScheduling)
             {
                 scheduling = CaptureThreadScheduling.TryEnter();
@@ -146,7 +147,7 @@ public sealed class RecordingSession : IAsyncDisposable
             }
             OpenSources();
             started.TrySetResult();
-            ulong checkAt = epoch, healthAt = epoch;
+            ulong checkAt = epoch, diskAt = epoch, healthAt = epoch;
             while (Volatile.Read(ref stopping) == 0 && recordingClock.Elapsed100ns(now()) < (long)options.MaximumSeconds * 10_000_000)
             {
                 if (writerError is not null) throw new IOException("原轨写入失败。", writerError);
@@ -167,14 +168,18 @@ public sealed class RecordingSession : IAsyncDisposable
                 if (Volatile.Read(ref stopping) != 0) break;
                 if (selectedProcess?.HasExited == true) { RequestAutomaticStop("source_process_exited"); break; }
                 CompletePendingMicrophone();
+                if (diskValidation.TryTake(out var budget))
+                {
+                    if (budget!.DiskError is { } diskError) throw new IOException("磁盘余量检查失败，停止并保存已有原轨。", diskError);
+                    available = budget.AvailableBytes;
+                    long bytesPerSecond = sources.Sum(x => (long)x.Source.Format.SampleRate * x.Source.Format.BlockAlign);
+                    if (available < 64L * 1024 * 1024 + bytesPerSecond * 2) throw new IOException("磁盘余量低于安全预留，停止并保存已有原轨。");
+                }
+                if (current >= diskAt && diskValidation.TryRequest(null)) diskAt = current + 5_000_000;
                 if (validation.TryTake(out var validationResult))
                 {
                     if (validationResult!.Elapsed >= TimeSpan.FromSeconds(2))
-                        throw new IOException("来源身份/磁盘检查超过2秒才返回；未采用迟到结果，停止并保存已有原轨。");
-                    if (validationResult.DiskError is { } diskError) throw new IOException("磁盘余量检查失败，停止并保存已有原轨。", diskError);
-                    available = validationResult.AvailableBytes;
-                    long bytesPerSecond = sources.Sum(x => (long)x.Source.Format.SampleRate * x.Source.Format.BlockAlign);
-                    if (available < 64L * 1024 * 1024 + bytesPerSecond * 2) throw new IOException("磁盘余量低于安全预留，停止并保存已有原轨。");
+                        throw new IOException("来源身份检查超过2秒才返回；未采用迟到结果，停止并保存已有原轨。");
                     var validatedSource = sources.FirstOrDefault(x => x.SegmentId == validationResult.RemoteSegmentId);
                     if (validatedSource is not null && validationResult.RemoteError is { } sourceError)
                     {
@@ -188,7 +193,7 @@ public sealed class RecordingSession : IAsyncDisposable
                     }
                 }
                 if (validation.HasTimedOut(TimeSpan.FromSeconds(2)))
-                    throw new IOException("来源身份/磁盘检查超过2秒未返回；为保持明确采集范围，停止并保存已有原轨。");
+                    throw new IOException("来源身份检查超过2秒未返回；为保持明确采集范围，停止并保存已有原轨。");
                 if (current >= checkAt && validation.TryRequest(paused ? null : sources.FirstOrDefault(x => x.Source.Id == "remote")?.SegmentId))
                     checkAt = current + 5_000_000;
                 ServiceStartedSources();
@@ -210,6 +215,7 @@ public sealed class RecordingSession : IAsyncDisposable
             lock (controlGate) Volatile.Write(ref stopping, 1);
             CancelPendingMicrophone("会话已停止，麦克风未启动。");
             validation?.Dispose();
+            diskValidation?.Dispose();
             end = now();
             try { end = CloseSources(sources.ToArray(), "stop", stopId); }
             catch (Exception ex)
