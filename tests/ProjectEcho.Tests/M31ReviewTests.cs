@@ -22,6 +22,18 @@ internal static partial class M31ReviewTests
         Test(4, "active process tree survives a vanished audio child and rejects a changed root", ActiveTree);
         Test(2, "checkpoint-only recovery copy can mix and leaves the source byte-identical", () => RecoverAndMix(output));
         Test(3, "read full legacy and delta checkpoints, including unchanged and omitted watermarks", () => CheckpointVersions(output));
+        Test(11, "failed import removes only this operation's staging folder", () =>
+        {
+            string library = Path.Combine(output, "import-library");
+            string other = Path.Combine(library, ".pending-import-other");
+            Directory.CreateDirectory(other);
+            var original = Path.Combine(output, "invalid.wav");
+            File.WriteAllText(original, "synthetic malformed audio");
+            try { AudioImportService.Import(original, library); throw new InvalidOperationException("Malformed WAV published."); }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or FormatException) { }
+            if (!Directory.GetDirectories(library).SequenceEqual([other]) || File.ReadAllText(original) != "synthetic malformed audio")
+                throw new InvalidDataException("Failed import retained temporary files or changed a neighbouring folder.");
+        });
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 

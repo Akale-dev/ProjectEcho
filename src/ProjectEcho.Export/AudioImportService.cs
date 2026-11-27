@@ -30,13 +30,28 @@ public static class AudioImportService
         if (original.Length is <= 0 or > 32L * 1024 * 1024 * 1024) throw new InvalidDataException("导入文件为空或超过 32 GiB。");
         M2FileSafety.RequireDiskSpace(root, original.Length);
         Directory.CreateDirectory(root);
+        using (var probe = new SourceSamples(source, extension)) { }
+        cancellationToken.ThrowIfCancellationRequested();
         string id = "import-" + DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N");
         string pending = M2FileSafety.Inside(root, ".pending-" + id), final = M2FileSafety.Inside(root, id);
+        if (Directory.Exists(pending)) throw new IOException("导入临时目录已存在。");
         Directory.CreateDirectory(pending);
+        try { return CompleteImport(original, pending, final, extension, root, title, cancellationToken); }
+        catch
+        {
+            M2FileSafety.NoReparse(pending);
+            if (Directory.Exists(pending) && string.Equals(Path.GetDirectoryName(pending), root.TrimEnd(Path.DirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase)) Directory.Delete(pending, recursive: true);
+            throw;
+        }
+    }
+
+    private static ImportedAudioMeeting CompleteImport(FileStream original, string pending, string final, string extension,
+        string root, string? title, CancellationToken cancellationToken)
+    {
         string originalRelative = "sources/original" + extension, mixRelative = "derived/imported";
         string copied = M2FileSafety.Inside(pending, originalRelative), mixRoot = M2FileSafety.Inside(pending, mixRelative);
         Directory.CreateDirectory(Path.GetDirectoryName(copied)!); Directory.CreateDirectory(mixRoot);
-        // An interrupted import retains its owned pending directory for inspection, but is never listed as a meeting.
         string originalHash = M2FileSafety.Hash(original, cancellationToken);
         using (var destination = new FileStream(copied, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
