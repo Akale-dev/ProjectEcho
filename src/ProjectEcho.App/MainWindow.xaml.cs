@@ -70,13 +70,18 @@ public partial class MainWindow : Window
         ShowDataRootState();
         TitleBox.Text = SessionDefaults.Title(DateTimeOffset.Now);
         EnvironmentText.Text = UiText.F($"Windows build {Environment.OSVersion.Version.Build} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · NAudio 3.1.0 · 不采集的预检");
+        InitializeSchedule();
         initialized = true;
         UpdateLanguageLabel();
         UpdateNavigation();
         UpdateControls();
         if (refreshLibraryOnLoad ?? enumerateSourcesOnLoad)
             Loaded += (_, _) => { if (!libraryRead && startupLibraryWork.IsCompleted) startupLibraryWork = RefreshStartupLibraryAsync(); };
-        if (enumerateSourcesOnLoad) Loaded += async (_, _) => await RefreshSourcesAsync();
+        if (enumerateSourcesOnLoad) Loaded += async (_, _) =>
+        {
+            RestoreSchedule();
+            if (reservation is null) await RefreshSourcesAsync();
+        };
         if (enumerateSourcesOnLoad) Activated += RefreshSourcesQuietly;
         interpolateRecordingClock = enumerateSourcesOnLoad;
     }
@@ -99,7 +104,7 @@ public partial class MainWindow : Window
 
     private async Task RefreshSourcesAsync()
     {
-        if (!SessionRules.CanStart(state) || refreshing || WindowCloseRequested) return;
+        if (!SessionRules.CanStart(state) || ScheduleLocked || refreshing || WindowCloseRequested) return;
         refreshing = true;
         UpdateControls();
         try
@@ -149,7 +154,7 @@ public partial class MainWindow : Window
         var editable = SessionRules.CanStart(state) && !WindowCloseRequested && !deletingMeeting;
         // The mic control stays reachable during a meeting. Lock source fields individually.
         SelectionPanel.IsEnabled = !WindowCloseRequested && !deletingMeeting;
-        var selectionEditable = editable && !refreshing && !preflighting && !preparingCapturePreviewStop && !microphonePreviewStopping;
+        var selectionEditable = editable && !ScheduleLocked && !refreshing && !preflighting && !preparingCapturePreviewStop && !microphonePreviewStopping;
         ModeBox.IsEnabled = RefreshButton.IsEnabled = selectionEditable;
         RecoveryPanel.IsEnabled = editable && !recoveryBusy;
         RecoveryBox.IsEnabled = CanNavigateMeetings;
@@ -176,7 +181,7 @@ public partial class MainWindow : Window
         if (preflighting || preparingCapturePreviewStop || microphonePreviewStopping) DataRootButton.IsEnabled = ImportAudioButton.IsEnabled = false;
         UpdateTranscriptionControls();
         UpdateReplayControls();
-        SourceBox.IsEnabled = selectionEditable && ModeBox.SelectedIndex == 0;
+        SourceSearchBox.IsEnabled = SourceAppsButton.IsEnabled = SourceBox.IsEnabled = selectionEditable && ModeBox.SelectedIndex == 0;
         if (!SourceBox.IsEnabled && SourceAppsPopup.IsOpen) SourceAppsPopup.IsOpen = false;
         EndpointBox.IsEnabled = selectionEditable && ModeBox.SelectedIndex == 1;
         MicBox.IsEnabled = selectionEditable || (canControl && state == SessionState.Recording && fixedMicrophoneId is null);
@@ -195,6 +200,7 @@ public partial class MainWindow : Window
         ScopeText.Text = scope + UiText.F($"\n独立 mic：{micDescription}") +
             (!editable && fixedMicrophoneName is not null ? UiText.F($"；固定设备：{fixedMicrophoneName}") : "");
         UpdateRecorderPanel();
+        UpdateScheduleControls(selectionEditable);
         UpdateMeetingEmptyState();
         UpdateRecordingIndicator();
         UpdateLevelPreview();
@@ -225,10 +231,12 @@ public partial class MainWindow : Window
 
     private async void Start_Click(object sender, RoutedEventArgs e) => await StartCaptureAsync(trial: false);
 
-    private async Task StartCaptureAsync(bool trial)
+    private async Task<bool> StartCaptureAsync(bool trial, bool fromReservation = false)
     {
-        if (!SessionRules.CanStart(state) || refreshing || preflighting || preparingCapturePreviewStop || microphonePreviewStopping || WindowCloseRequested || deletingMeeting) return;
-        if (!DataRootAvailable) { ShowDataRootState(); return; }
+        if ((ScheduleLocked && !fromReservation) || !SessionRules.CanStart(state) || refreshing || preflighting ||
+            preparingCapturePreviewStop || microphonePreviewStopping || WindowCloseRequested || deletingMeeting) return false;
+        if (!DataRootAvailable) { ShowDataRootState(); return false; }
+        if (!fromReservation) scheduledRemoteOnly = false;
         var options = OptionsForCurrentSelection(trial);
         var autoStop = AutoStopForCurrentSelection();
         confirmedAutoStop = autoStop;
@@ -237,11 +245,11 @@ public partial class MainWindow : Window
         // preflight/recording owns a capture client. Preview PCM is never written.
         preparingCapturePreviewStop = true; UpdateControls();
         try { await levelPreviewTransition; }
-        catch (Exception ex) { SetStatus(UiText.T("声音预览未确认停止：") + ex.Message); preparingCapturePreviewStop = false; UpdateControls(); return; }
+        catch (Exception ex) { SetStatus(UiText.T("声音预览未确认停止：") + ex.Message); preparingCapturePreviewStop = false; UpdateControls(); return false; }
         // Validation has no capture ownership. A missing/stale selection must not
         // clear a usable historical mix or strand every meeting in Faulted.
-        if (!await ValidateRecordingBeforeStartAsync(options, trial)) { preparingCapturePreviewStop = false; UpdateControls(); return; }
-        if (WindowCloseRequested || deletingMeeting || !SessionRules.CanStart(state)) { preparingCapturePreviewStop = false; UpdateControls(); return; }
+        if (!await ValidateRecordingBeforeStartAsync(options, trial)) { preparingCapturePreviewStop = false; UpdateControls(); return false; }
+        if (WindowCloseRequested || deletingMeeting || !SessionRules.CanStart(state)) { preparingCapturePreviewStop = false; UpdateControls(); return false; }
         if (!trial) BeginRecordingProcessing(options.SessionDirectory, options.Title);
         else ClearRecordingProcessing();
         pendingMeetingWhisperDefaults = trial ? null : PrepareNewMeetingWhisperDefaults();
@@ -249,6 +257,7 @@ public partial class MainWindow : Window
         recordingLogDirectory = trial ? null : options.SessionDirectory;
         pendingRecordingLog.Clear();
         LogRecordingStatus($"{VersionLabel} · Windows {Environment.OSVersion.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · NAudio 3.1.0\n录音请求：{options.Mode}；MicEnabled={options.MicrophoneEnabled}。");
+        if (scheduledRemoteOnly) LogRecordingStatus(UiText.T("预约麦克风未连接，仅录远端。"));
         isTrial = trial;
         fixedMicrophoneId = options.MicrophoneDeviceId;
         fixedMicrophoneName = options.MicrophoneEnabled ? (MicBox.SelectedItem as AudioDevice)?.Name : null;
@@ -294,6 +303,7 @@ public partial class MainWindow : Window
             else await host.StartRecordingAsync(new RecordingOptions(options, AutoStop: autoStop), projectRoot, () => stopRequested);
             launching = false;
             if (stopRequested) await host.StopAsync();
+            return true;
         }
         catch (Exception ex)
         {
@@ -303,7 +313,7 @@ public partial class MainWindow : Window
             if (host is not null)
             {
                 try { await host.DisposeAsync(); host = null; }
-                catch (Exception shutdownError) { SetStatus(shutdownError.Message); UpdateControls(); return; }
+                catch (Exception shutdownError) { SetStatus(shutdownError.Message); UpdateControls(); return false; }
             }
             state = SessionState.StoppedWithError;
             ConnectionText.Text = UiText.T("捕获连接：已结束");
@@ -317,6 +327,7 @@ public partial class MainWindow : Window
             ShowRecordingValidation(UiText.T("未确认完整录音：") + ex.Message);
             UpdateControls();
             if (closeAfterSave) Close();
+            return false;
         }
     }
 
@@ -993,15 +1004,16 @@ public partial class MainWindow : Window
         }
     }
 
-    internal async Task<object> NonCaptureSmokeAsync()
+    internal async Task<object> NonCaptureSmokeAsync(bool synthetic = false)
     {
         while (refreshing) await Task.Delay(50);
-        if (snapshot is null) await RefreshSourcesAsync();
+        if (synthetic) snapshot = new([], [], [], [], 0, false);
+        else if (snapshot is null) await RefreshSourcesAsync();
         if (microphoneRequested || state != SessionState.Idle || SourceBox.SelectedIndex != -1 || host is not null)
             throw new InvalidOperationException(UiText.T("默认隐私状态不符。"));
         if (player.Volume != 1) throw new InvalidOperationException("默认回听音量应保留文件电平。");
         VerifyNonCaptureControlStates();
-        return new { Test = "WPF startup + real enumeration, NO capture", OsBuild = Environment.OSVersion.Version.ToString(),
+        return new { Test = synthetic ? "WPF startup + synthetic inventory, NO capture" : "WPF startup + real enumeration, NO capture", OsBuild = Environment.OSVersion.Version.ToString(),
             MicDefaultOff = true, NoCaptureHostStarted = true, NoSourceAutomaticallySelected = true, PlaybackVolume = player.Volume,
             RenderDeviceCount = snapshot?.RenderDevices.Count, MicrophoneCount = snapshot?.Microphones.Count,
             ProcessSourceCount = snapshot?.ProcessSources.Count, SyntheticUiControlStates = "PASS (no audio clients or Host)",

@@ -65,20 +65,66 @@ public partial class MainWindow
                 Width = MinWidth; Height = MinHeight; await RenderAsync(); Save("03-record-idle-minimum.png");
                 Width = 1280; Height = 720;
 
-                // Scheduled-recording scaffold, made visible for design review only; nothing is scheduled.
-                StartModeBox.Visibility = Visibility.Visible; StartModeBox.SelectedIndex = 1;
-                RecorderStatePanel.Visibility = RecorderLivePanel.Visibility = StartButton.Visibility = Visibility.Collapsed;
-                SchedulePanel.Visibility = ScheduleConfirmButton.Visibility = Visibility.Visible;
-                ScheduleSummaryText.Text = "11月27日 周五 09:30 开始"; ScheduleRelativeText.Text = "15 小时 42 分钟后";
+                // Drive the real scheduling controls. Only the clock, device inventory and failed preflight are synthetic.
+                DateTimeOffset clock = new DateTimeOffset(2035, 1, 20, 9, 0, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2035, 1, 20)));
+                scheduleNow = () => clock;
+                scheduleInventoryOverride = _ => new([sources[0].Root], devices, [microphone]);
+                var notices = new List<string>();
+                scheduleNoticeOverride = notices.Add;
+                var click = new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent);
+                StartModeBox.SelectedIndex = 1;
+                ScheduleIn15Button.RaiseEvent(click);
+                Need(SchedulePanel.IsVisible && ScheduleConfirmButton.IsVisible && !StartButton.IsVisible, "Schedule setup controls.");
                 await RenderAsync(); Save("17-schedule-setup-light.png");
-                StartModeBox.Visibility = SchedulePanel.Visibility = ScheduleConfirmButton.Visibility = Visibility.Collapsed;
-                ScheduleArmedPanel.Visibility = ScheduleArmedActions.Visibility = Visibility.Visible;
-                ScheduleCountdownText.Text = "15:41:07"; ScheduleArmedTimeText.Text = "11月27日 周五 09:30 开始";
-                ScheduleCheckSourceText.Text = "Zoom 正在运行 · PID 18244"; ScheduleCheckMicrophoneText.Text = "麦克风已连接 · 耳机麦克风 (Synthetic Link)";
-                ScheduleCheckStorageText.Text = "保存位置可写";
+                SetMicrophoneRequested(true);
+                await ArmScheduleAsync();
+                await CheckScheduleAsync();
+                Need(reservation?.Root == sources[0].Root && reservation.MicrophoneEnabled && reservation.AutoStop.Enabled &&
+                    reservation.Project == SessionDefaults.DefaultProject && ScheduleArmedActions.IsVisible && !SourceBox.IsEnabled &&
+                    !MicBox.IsEnabled && !TitleBox.IsEnabled && !DataRootButton.IsEnabled && !AutoStopCheckBox.IsEnabled &&
+                    !MicControlButton.IsEnabled && host is null && levelPreview is null && !microphoneEnabled &&
+                    DesiredLevelPreview() is null && SchedulePath is null, "Reserved inputs, lock or privacy boundary.");
+                NavigateTo(4); Need(SessionStatePill.IsVisible && SessionStateText.Text.Contains("09:15"), "Missing toolbar time.");
+                SessionStatePill.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Need(MainTabs.SelectedIndex == 0, "Scheduled recording deep link.");
                 await RenderAsync(); Save("18-schedule-armed-light.png");
-                ScheduleArmedPanel.Visibility = ScheduleArmedActions.Visibility = Visibility.Collapsed;
-                RecorderStatePanel.Visibility = RecorderLivePanel.Visibility = Visibility.Visible; StartModeBox.SelectedIndex = 0;
+                ScheduleEditButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Need(reservation is null && SchedulePanel.IsVisible && SourceBox.IsEnabled && microphoneRequested, "Edit lost selection.");
+                ScheduleIn30Button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                await ArmScheduleAsync();
+                ScheduleCancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Need(reservation is null && StartButton.IsVisible && !microphoneRequested && !ScheduleArmedPanel.IsVisible, "Cancel retained consent.");
+                SourceBox.SelectedIndex = 0; MicBox.SelectedIndex = 0; SetMicrophoneRequested(true);
+                StartModeBox.SelectedIndex = 1; await ArmScheduleAsync();
+                var preflight = recordingPreflight;
+                CaptureOptions? checkedOptions = null;
+                recordingPreflight = options => { checkedOptions = options; return new(false, ["Synthetic preflight stop"], [], 0, 0, ""); };
+                try
+                {
+                    scheduleInventoryOverride = _ => new([], devices, []);
+                    clock = reservation!.Due.AddMinutes(9);
+                    await CheckScheduleAsync();
+                    Need(reservation is not null && checkedOptions is null && host is null, "Absent target did not wait.");
+                    await RenderAsync(); Save("35-schedule-wait-for-app.png");
+                    clock = clock.AddMinutes(1);
+                    await CheckScheduleAsync();
+                    Need(reservation is null && notices.Count == 1 && !microphoneRequested, "Ten-minute timeout or notice count.");
+                    SourceBox.SelectedIndex = 0; MicBox.SelectedIndex = 0; SetMicrophoneRequested(true);
+                    StartModeBox.SelectedIndex = 1; ScheduleIn15Button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    await ArmScheduleAsync();
+                    scheduleInventoryOverride = _ => new([sources[0].Root], devices, []);
+                    await CheckScheduleAsync(startNow: true);
+                    Need(checkedOptions is { Mode: SourceMode.ProcessTree, MicrophoneEnabled: false, MicrophoneDeviceId: null } &&
+                        checkedOptions.ProcessSource?.Root == sources[0].Root && scheduledRemoteOnly && host is null &&
+                        !microphoneEnabled && reservation is null && StartButton.IsVisible, "Start now bypassed ordinary preflight or replaced mic.");
+                }
+                finally
+                {
+                    recordingPreflight = preflight; scheduleNow = () => DateTimeOffset.Now;
+                    scheduleNoticeOverride = null; scheduleInventoryOverride = null; scheduledRemoteOnly = false;
+                    DismissRecordingHints(null);
+                }
+                ShowSources(MergeSources(sources, applications), keepSelection: false);
                 UpdateControls();
             }
             useDarkTheme = false; ApplyVisualTheme();
@@ -382,6 +428,7 @@ public partial class MainWindow
             Need(InterfaceLanguageBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: "en" }, "The language pop-up does not follow the active language.");
             ChangeLanguage("zh-CN", persist: false);
             return new { Status = "PASS", Images = images, CaptureStarted = false, MicrophoneCollected = false, PlaybackStarted = false,
+                ScheduledRecordingLockedAndNoCapture = true, ReservationStartUsesPreflight = true,
                 CheckBoxHadKeyboardFocus = checkBoxHadKeyboardFocus, SubtitleUndoRestoresSavedCue = true, ReturnsToMeetingAfterRecordingPage = true, NotesSavedInFiling = true,
                 SilentMeetingClientListed = true, RunningApplicationPickedFromSearch = true, HintsStayOnEmptyClickAndLeaveOnOtherControl = true, HintDoesNotMoveLayout = true, DiscardDeletesRecording = true, TabularDigits = true, ClockInterpolatesAtMost400Ms = true, PlainMeterWording = true, ClockCadence = clockCadence,
                 Source = "SYNTHETIC SOURCES / SYNTHETIC TWO-SECOND MEETING / DISPLAY-ONLY RECORDING STATE" };

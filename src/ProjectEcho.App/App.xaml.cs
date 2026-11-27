@@ -371,14 +371,14 @@ public partial class App : Application
                 ShutdownForStartup(0);
                 return;
             }
-            var window = new MainWindow();
+            var window = new MainWindow(enumerateSourcesOnLoad: !isolatedSmoke);
             MainWindow = window;
             window.Closed += (_, _) => { singleInstance?.Dispose(); singleInstance = null; };
             window.Show();
             if (activationPending) ActivateExistingWindow();
             if (e.Args.Contains("--smoke-test"))
             {
-                var report = await window.NonCaptureSmokeAsync();
+                var report = await window.NonCaptureSmokeAsync(e.Args.Contains("--synthetic"));
                 var output = Path.Combine(Directory.GetCurrentDirectory(), ".local", "diagnostics", "m0-wpf-smoke.json");
                 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
                 File.WriteAllText(output, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));

@@ -82,13 +82,13 @@ public partial class MainWindow
     {
         long now = Environment.TickCount64;
         if (!initialized || isolatedTestWindow || snapshot is null || refreshing || refreshingSourcesQuietly || preflighting ||
-            preparingCapturePreviewStop || WindowCloseRequested || !SessionRules.CanStart(state) || MainTabs.SelectedIndex != 0 ||
+            preparingCapturePreviewStop || ScheduleLocked || WindowCloseRequested || !SessionRules.CanStart(state) || MainTabs.SelectedIndex != 0 ||
             ModeBox.SelectedIndex != 0 || SourceAppsPopup.IsOpen || now - sourcesRefreshedAt < 2000) return;
         refreshingSourcesQuietly = true;
         try
         {
             var (sessions, applications) = await Task.Run(() => (SourceDiscovery.Enumerate().ProcessSources, ReadApplications()));
-            if (refreshing || preflighting || preparingCapturePreviewStop || WindowCloseRequested || !SessionRules.CanStart(state)) return;
+            if (refreshing || preflighting || preparingCapturePreviewStop || ScheduleLocked || WindowCloseRequested || !SessionRules.CanStart(state)) return;
             runningApplications = applications; applicationsReadAt = Environment.TickCount64;
             var merged = MergeSources(sessions, applications);
             if (SourceBox.ItemsSource is IEnumerable<ProcessSource> current && current.SequenceEqual(merged)) return;

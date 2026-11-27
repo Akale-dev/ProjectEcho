@@ -20,7 +20,7 @@ public partial class MainWindow
     private AudioLevelPreviewSelection? DesiredLevelPreview()
     {
         if (!levelPreviewNativeEnabled || !initialized || WindowCloseRequested || !SessionRules.CanStart(state) ||
-            MainTabs.SelectedIndex != 0 || refreshing || preparingCapturePreviewStop || deletingMeeting)
+            MainTabs.SelectedIndex != 0 || ScheduleLocked || StartModeBox.SelectedIndex == 1 || refreshing || preparingCapturePreviewStop || deletingMeeting)
             return null;
         var process = ModeBox.SelectedIndex == 0 ? SourceBox.SelectedItem as ProcessSource : null;
         string? endpoint = ModeBox.SelectedIndex == 1 ? (EndpointBox.SelectedItem as AudioDevice)?.Id : null;

@@ -140,6 +140,24 @@ public static class SourceDiscovery
         return new(errors.Count == 0, errors, warnings, bytesPerSecond, available, scope);
     }
 
+    // A reserved application may have no window or audio session at the appointed time.
+    public static IReadOnlyList<ProcessIdentity> FindReservationRoots(ProcessIdentity reserved)
+    {
+        if (IdentityMatches(reserved)) return [reserved];
+        var processes = ReadProcesses();
+        var candidates = new Dictionary<int, ProcessIdentity>();
+        foreach (var (pid, info) in processes)
+        {
+            if (string.Equals(info.Name, Path.GetFileNameWithoutExtension(reserved.ExecutablePath), StringComparison.OrdinalIgnoreCase)
+                && TryIdentity(pid) is { } identity && !IsBroadRoot(identity)
+                && string.Equals(identity.ExecutablePath, reserved.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                candidates[pid] = identity;
+        }
+        var parents = processes.ToDictionary(pair => pair.Key, pair => pair.Value.Parent);
+        return candidates.Values.Where(identity => !Ancestors(identity, parents).Skip(1)
+            .Any(ancestor => candidates.TryGetValue(ancestor.ProcessId, out var known) && known == ancestor)).ToArray();
+    }
+
     public static bool IdentityMatches(ProcessIdentity identity)
     {
         var current = TryIdentity(identity.ProcessId);

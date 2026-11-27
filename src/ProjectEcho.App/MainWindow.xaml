@@ -274,9 +274,7 @@
               <Border x:Name="RecordingStateCard" Grid.Column="2" Style="{StaticResource Card}" Padding="26,20,26,18">
                 <Grid>
                   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <!-- Scheduled-recording scaffold (StartModeBox, SchedulePanel, ScheduleArmedPanel and their buttons):
-                       drawn to the approved design and kept collapsed until the scheduling engine is wired in. -->
-                  <ListBox x:Name="StartModeBox" Style="{StaticResource SegmentedFill}" SelectedIndex="0" Margin="0,0,0,16" Visibility="Collapsed">
+                  <ListBox x:Name="StartModeBox" Style="{StaticResource SegmentedFill}" SelectedIndex="0" Margin="0,0,0,12">
                     <ListBoxItem Content="{DynamicResource LocD1F9C450681DDC4B}" MinHeight="26"/><ListBoxItem Content="{DynamicResource Loc6259AFF4036DF148}" MinHeight="26"/>
                   </ListBox>
                   <DockPanel x:Name="RecorderStatePanel" Grid.Row="1" LastChildFill="True">
@@ -358,9 +356,9 @@
                     <TextBlock x:Name="ScheduleArmedTimeText" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,0" HorizontalAlignment="Center"/>
                     <Border Style="{StaticResource Group}" Margin="0,22,0,0">
                       <StackPanel>
-                        <Border Style="{StaticResource Row}" MinHeight="40"><DockPanel LastChildFill="True"><Path DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckSourceText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
-                        <Border Style="{StaticResource Row}" MinHeight="40"><DockPanel LastChildFill="True"><Path DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckMicrophoneText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
-                        <Border Style="{StaticResource LastRow}" MinHeight="40"><DockPanel LastChildFill="True"><Path DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckStorageText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
+                        <Border Style="{StaticResource Row}" MinHeight="40"><DockPanel LastChildFill="True"><Path x:Name="ScheduleSourceCheck" DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckSourceText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
+                        <Border Style="{StaticResource Row}" MinHeight="40"><DockPanel LastChildFill="True"><Path x:Name="ScheduleMicCheck" DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckMicrophoneText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
+                        <Border Style="{StaticResource LastRow}" MinHeight="40"><DockPanel LastChildFill="True"><Path x:Name="ScheduleStorageCheck" DockPanel.Dock="Left" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Stroke="{DynamicResource OkBrush}" StrokeThickness="2.2" Margin="0,0,9,0"/><TextBlock x:Name="ScheduleCheckStorageText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></Border>
                       </StackPanel>
                     </Border>
                   </StackPanel>

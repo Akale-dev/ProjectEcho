@@ -35,7 +35,7 @@ public partial class MainWindow
     {
         bool idle = SessionRules.CanStart(state) && !WindowCloseRequested && !deletingMeeting;
         ImportAudioButton.IsEnabled = idle && DataRootAvailable && !exportBusy && !transcriptBusy && !recoveryBusy && pendingMixes.Count == 0;
-        DataRootButton.IsEnabled = idle && !exportBusy && !transcriptBusy && pendingMixes.Count == 0 && !recoveryBusy && !refreshing;
+        DataRootButton.IsEnabled = idle && !ScheduleLocked && !exportBusy && !transcriptBusy && pendingMixes.Count == 0 && !recoveryBusy && !refreshing;
         RetryMixButton.IsEnabled = idle && !exportBusy && selectedMeetingDirectory is not null;
         ExportButton.IsEnabled = !WindowCloseRequested && !deletingMeeting && !exportBusy && currentMix is not null;
         CancelExportButton.IsEnabled = !WindowCloseRequested && (exportBusy || savedMixCancellation is not null);

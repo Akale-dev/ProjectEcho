@@ -22,7 +22,7 @@ public partial class MainWindow
         RecordingIndicator.ToolTip = PausedRecordingIndicator.ToolTip = description;
         System.Windows.Automation.AutomationProperties.SetHelpText(RecordNavigationButton, description);
         // The capsule is shown on every page whenever a session exists or has just ended.
-        SessionStatePill.Visibility = next == "hidden" && state == SessionState.Idle ? Visibility.Collapsed : Visibility.Visible;
+        SessionStatePill.Visibility = reservation is null && next == "hidden" && state == SessionState.Idle ? Visibility.Collapsed : Visibility.Visible;
         if (recordingIndicatorState == next) return;
         recordingIndicatorState = next;
         Ui.SetState(SessionStatePill, next);
@@ -47,7 +47,8 @@ public partial class MainWindow
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         LiveControlsPanel.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         DiscardRecordingButton.Visibility = live && !isTrial ? Visibility.Visible : Visibility.Collapsed;
-        RecorderStateText.Text = StateDescription();
+        RecorderStateText.Text = scheduledRemoteOnly && live && !microphoneEnabled
+            ? StateDescription() + " · " + UiText.T("预约麦克风未连接，仅录远端。") : StateDescription();
         FollowRenderedFrames(interpolateRecordingClock && state == SessionState.Recording && !starting && pausedRecordingElapsedUs is null);
         RefreshRecordingClock();
         RecordingTimerText.SetResourceReference(TextBlock.ForegroundProperty, live || elapsedUs > 0 ? "TextBrush" : "ControlBorderBrush");
@@ -106,7 +107,7 @@ public partial class MainWindow
         if (RecordingTimerMain.Text != main) RecordingTimerMain.Text = main;
         if (RecordingTimerFraction.Text != fraction) RecordingTimerFraction.Text = fraction;
         // The toolbar capsule is read at a glance from any page: whole seconds, changing with the clock.
-        string capsule = StateDescription() + (shown > 0 ? " · " + main : "");
+        string capsule = reservation is { } saved ? UiText.F($"预约 {saved.Due.ToLocalTime():HH:mm}") : StateDescription() + (shown > 0 ? " · " + main : "");
         if (SessionStateText.Text != capsule) SessionStateText.Text = capsule;
     }
 
