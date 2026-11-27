@@ -84,6 +84,11 @@ internal static class M3WhisperTests
             await Console.Error.FlushAsync();
         }
         if (behavior == "synthetic-fail") { Console.Error.WriteLine("synthetic failure"); return 7; }
+        if (behavior == "synthetic-owner-wait")
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!, "synthetic-worker.pid"), Environment.ProcessId.ToString());
+            await Task.Delay(TimeSpan.FromMinutes(2)); return 8;
+        }
         if (behavior == "synthetic-wait")
         { File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!, "fixture-ready.txt"), "ready"); await Task.Delay(TimeSpan.FromMinutes(5)); return 8; }
         if (behavior == "synthetic-progress")
@@ -131,6 +136,59 @@ internal static class M3WhisperTests
         File.WriteAllText(output + ".srt", "1\n00:00:00,100 --> 00:00:00,900\n合成夹具结果，非真实 ASR\n", new UTF8Encoding(false));
         File.WriteAllText(output + ".txt", "合成夹具结果，非真实 ASR\n", new UTF8Encoding(false));
         File.WriteAllText(output + ".json", "{\"isSynthetic\":true}", new UTF8Encoding(false)); return 0;
+    }
+
+    internal static async Task<int> RunOwnedFixture(string root)
+    {
+        var meeting = M3TranscriptTests.Meeting(root, "asr-parent-exit");
+        var model = M3TranscriptTests.Input(meeting, "lifetime.bin", "synthetic-owner-wait");
+        string wave = WriteWave(meeting, false);
+        var result = await WhisperTranscriber.RunAsync(new(meeting, "asr-parent-exit", 1000, wave, M3TranscriptTests.Hash(wave), Config(model), true));
+        return result.Status == "Succeeded" ? 0 : 1;
+    }
+
+    internal static void OwnerExit(string root)
+    {
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ProjectEcho.Tests.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("--m31-synthetic-asr-owner"); start.ArgumentList.Add(root);
+        using var parent = Process.Start(start)!;
+        Process? worker = null;
+        try
+        {
+            var timer = Stopwatch.StartNew();
+            while (worker is null && !parent.HasExited && timer.Elapsed < TimeSpan.FromSeconds(15))
+            {
+                var ready = Directory.EnumerateFiles(root, "synthetic-worker.pid", SearchOption.AllDirectories).FirstOrDefault();
+                if (ready is not null && int.TryParse(File.ReadAllText(ready), out int pid)) worker = Process.GetProcessById(pid);
+                else Thread.Sleep(20);
+            }
+            if (worker is null) throw new InvalidDataException("Synthetic ASR worker did not start.");
+            parent.Kill(); parent.WaitForExit();
+            M3TranscriptTests.Need(worker.WaitForExit(2500), "The ASR subprocess survived its owner.");
+        }
+        finally
+        {
+            if (!parent.HasExited) { parent.Kill(); parent.WaitForExit(); }
+            if (worker is not null) { if (!worker.HasExited) { worker.Kill(); worker.WaitForExit(); } worker.Dispose(); }
+        }
+    }
+
+    internal static void ModelHashReuse(string root)
+    {
+        string meeting = M3TranscriptTests.Meeting(root, "model-hash-cache");
+        string model = M3TranscriptTests.Input(meeting, "model.bin", "aaaa"), wave = WriteWave(meeting, true);
+        var request = new WhisperRequest(meeting, "model-hash-cache", 1000, wave, M3TranscriptTests.Hash(wave), Config(model), true);
+        void Check(bool reused)
+        {
+            var result = WhisperTranscriber.RunAsync(request).GetAwaiter().GetResult();
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(result.AttemptDirectory, "attempt.json")));
+            M3TranscriptTests.Need(doc.RootElement.TryGetProperty("modelHashReused", out var hit) && hit.GetBoolean() == reused &&
+                doc.RootElement.GetProperty("modelSha256").GetString() == M3TranscriptTests.Hash(model), "Model hash cache missed reuse or accepted a changed file.");
+        }
+        Check(false); Check(true);
+        var written = File.GetLastWriteTimeUtc(model);
+        File.WriteAllText(model, "bbbb"); File.SetLastWriteTimeUtc(model, written);
+        Check(false);
     }
 
     private static WhisperConfiguration Config(string model) => new(Path.Combine(AppContext.BaseDirectory, "ProjectEcho.Tests.exe"), model,

@@ -7,6 +7,8 @@ namespace ProjectEcho.Core.Transcription;
 /// <summary>Optional, user-configured whisper.cpp CLI. Never downloads a model or executable.</summary>
 public static class WhisperTranscriber
 {
+    private sealed record ModelDigest(LocalFileStamp Stamp, string Hash);
+    private static ModelDigest? lastModel;
     public const string VerifiedCliSource = "https://github.com/ggml-org/whisper.cpp/blob/b5130/examples/cli/cli.cpp";
     public const string VerifiedForkCliSource = "https://github.com/lemonade-sdk/whisper.cpp-rocm/blob/v1.8.4/examples/cli/cli.cpp";
 
@@ -59,6 +61,7 @@ public static class WhisperTranscriber
         string attempt = TranscriptFiles.Inside(attempts, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(attempt);
         var timer = Stopwatch.StartNew(); string status = "Failed", message = "", modelHash = "", executableHash = "", waveHash = "", priorityNote = "";
         int? exitCode = null; TranscriptRevision? revision = null; Process? process = null;
+        WhisperChild? child = null; bool modelHashReused = false;
         var hardwareParser = new WhisperHardwareParser(request.Configuration.Hardware);
         try
         {
@@ -67,7 +70,15 @@ public static class WhisperTranscriber
             using var model = TranscriptFiles.ReadLock(request.Configuration.ModelPath);
             using var executable = TranscriptFiles.ReadLock(request.Configuration.ExecutablePath);
             using var wave = TranscriptFiles.ReadLock(wavePath);
-            modelHash = TranscriptFiles.Hash(model, cancellationToken);
+            var stamp = LocalFileStamp.Read(model);
+            var cached = Volatile.Read(ref lastModel);
+            if (stamp is { } current && cached?.Stamp == current)
+            { modelHash = cached.Hash; modelHashReused = true; }
+            else
+            {
+                modelHash = TranscriptFiles.Hash(model, cancellationToken);
+                if (stamp is { } identity) Volatile.Write(ref lastModel, new(identity, modelHash));
+            }
             executableHash = TranscriptFiles.Hash(executable, cancellationToken); waveHash = TranscriptFiles.Hash(wave, cancellationToken);
             if (!string.Equals(waveHash, request.ExpectedWaveSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ASR 输入 WAV 哈希改变。");
             bool digitalSilence = ValidateWave(wave, request.MeetingDurationMs, cancellationToken);
@@ -100,8 +111,8 @@ public static class WhisperTranscriber
                     start.ArgumentList.Add("--prompt");
                     start.ArgumentList.Add(request.Configuration.InitialPrompt);
                 }
-                process = new Process { StartInfo = start };
-                if (!process.Start()) throw new IOException("本地转写进程未启动。");
+                child = WhisperChild.Start(start);
+                process = child.Process;
                 try { process.PriorityClass = ProcessPriorityClass.BelowNormal; priorityNote = "BelowNormal"; }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
                 { priorityNote = "无法设置较低优先级：" + ex.Message; }
@@ -112,8 +123,8 @@ public static class WhisperTranscriber
                 var progressParser = new WhisperProgressParser(
                     value => progress?.Report(new(LocalTranscriptionStage.Recognizing, value)),
                     stage => progress?.Report(new(stage)));
-                Task stdout = CaptureOutput(process.StandardOutput, TranscriptFiles.Inside(attempt, "stdout.txt"), process, stop.Token);
-                Task stderr = CaptureOutput(process.StandardError, TranscriptFiles.Inside(attempt, "stderr.txt"), process, stop.Token, progressParser, hardwareParser);
+                Task stdout = CaptureOutput(child.Output, TranscriptFiles.Inside(attempt, "stdout.txt"), process, stop.Token);
+                Task stderr = CaptureOutput(child.Error, TranscriptFiles.Inside(attempt, "stderr.txt"), process, stop.Token, progressParser, hardwareParser);
                 try { await Task.WhenAll(process.WaitForExitAsync(stop.Token), stdout, stderr).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 { throw new TimeoutException("本地转写超过 24 小时，已停止独立进程。可调整配置后重试。"); }
@@ -157,7 +168,7 @@ public static class WhisperTranscriber
                 Kill(process);
                 try { if (!process.HasExited) await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false); }
                 catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { message += "；进程退出确认失败：" + ex.Message; status = "Failed"; }
-                process.Dispose();
+                child?.Dispose();
             }
             timer.Stop();
             TranscriptFiles.WriteJsonNew(TranscriptFiles.Inside(attempt, "attempt.json"), new
@@ -165,7 +176,7 @@ public static class WhisperTranscriber
                 schemaVersion = "m3-whisper-attempt-2", request.IsSynthetic, request.MeetingId,
                 importedAt = DateTimeOffset.UtcNow, status, elapsedMilliseconds = timer.ElapsedMilliseconds,
                 provider = "whisper.cpp", modelName = request.Configuration.ModelName ?? Path.GetFileName(request.Configuration.ModelPath),
-                modelSha256 = modelHash, executableSha256 = executableHash, inputWaveSha256 = waveHash,
+                modelSha256 = modelHash, modelHashReused, executableSha256 = executableHash, inputWaveSha256 = waveHash,
                 request.Configuration.Language, request.Configuration.Threads,
                 cpuOnly = request.Configuration.Hardware == LocalTranscriptionHardware.Cpu,
                 requestedHardware = request.Configuration.Hardware.ToString(), request.Configuration.GpuDeviceIndex,

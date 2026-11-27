@@ -43,6 +43,8 @@ internal static partial class M31ReviewTests
         Test(18, "confirmed device invalidation releases only the failed track", () => M1RecordingTests.InvalidatedDevice(output));
         Test(14, "unity gain reuses verified PCM and source locks survive manifest validation", () => M3iMixProgressTests.SinglePass(output));
         Test(21, "WebVTT cue text escapes markup and round trips exactly once", () => M3SubtitleExportTests.EscapedCue(output));
+        Test(24, "the synthetic ASR child exits when its owner dies", () => M3WhisperTests.OwnerExit(output));
+        Test(24, "model hash reuse detects same-size rewrites with restored write time", () => M3WhisperTests.ModelHashReuse(output));
         if (only == "3-large") run("M3.1 review 3 valid legacy journal beyond 2 GiB", () => CheckpointVersions(output, large: true));
     }
 

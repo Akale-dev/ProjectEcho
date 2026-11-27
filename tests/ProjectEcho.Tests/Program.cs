@@ -7,6 +7,7 @@ using ProjectEcho.Core;
 using ProjectEcho.Export;
 
 if (args.Length == 1 && args[0] == "--m3m-lifetime-child") { _ = Console.ReadLine(); return 0; }
+if (args.Length == 2 && args[0] == "--m31-synthetic-asr-owner") return await M3WhisperTests.RunOwnedFixture(args[1]);
 
 if (args.Length > 0 && args[0] == "-m" && args.Contains("-osrt"))
     return await M3WhisperTests.RunFixtureAsync(args);
