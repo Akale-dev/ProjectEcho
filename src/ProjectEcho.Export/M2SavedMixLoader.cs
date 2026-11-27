@@ -63,7 +63,7 @@ public static class M2SavedMixLoader
                 ReadHash(r, "sourceIndexSha256") != M2FileSafety.Hash(index, cancellationToken))
                 throw new InvalidDataException("完整混音与所选会议或原始时间索引不一致；请检查后主动重新生成。");
 
-            var recovery = M1Recovery.Read(meeting, cancellationToken);
+            var recovery = M1Recovery.Read(meeting, cancellationToken, null, held);
             string renderPolicy = r.TryGetProperty("timelinePolicy", out var policy) ? policy.GetString()! : RecordingTimeline.Elapsed;
             if (renderPolicy != recovery.Capture.TimelinePolicy || r.GetProperty("timeline").GetString() != M2ExportService.TimelineFor(recovery.Capture.TimelinePolicy))
                 throw new InvalidDataException("完整混音与原件的暂停时间轴规则不同。");
@@ -85,7 +85,7 @@ public static class M2SavedMixLoader
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!M2FileSafety.IsInside(meeting, track.WavePath) || !expected.TryGetValue(track.WavePath, out string? hash) ||
-                    M2FileSafety.Hash(Hold(track.WavePath), cancellationToken) != hash)
+                    !recovery.VerifiedFiles.TryGetValue(track.WavePath, out var checkedFile) || checkedFile.Hash != hash)
                     throw new InvalidDataException("所选会议原轨路径或哈希改变，拒绝复用。");
                 fingerprints.Add(new(track.SourceId, track.FrameCount, hash));
             }

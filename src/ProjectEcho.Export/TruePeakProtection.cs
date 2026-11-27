@@ -62,6 +62,13 @@ public static class TruePeakProtection
         => ProtectWave(source, destination, cancellationToken, null);
 
     public static TruePeakProtectionResult ProtectWave(string source, string destination, CancellationToken cancellationToken, IProgress<MixProgress>? progress)
+        => ProtectWave(source, destination, cancellationToken, progress, consumeSource: false);
+
+    internal static TruePeakProtectionResult ProtectGeneratedWave(string source, string destination, CancellationToken cancellationToken, IProgress<MixProgress>? progress)
+        => ProtectWave(source, destination, cancellationToken, progress, consumeSource: true);
+
+    private static TruePeakProtectionResult ProtectWave(string source, string destination, CancellationToken cancellationToken,
+        IProgress<MixProgress>? progress, bool consumeSource)
     {
         var reporter = new MixProgressReporter(progress);
         var sourcePath = Path.GetFullPath(source);
@@ -79,6 +86,22 @@ public static class TruePeakProtection
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            if (gain == 1)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (consumeSource)
+                {
+                    reader.Dispose();
+                    File.Move(sourcePath, targetPath, false);
+                }
+                else
+                {
+                    File.Copy(sourcePath, temporary, false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    File.Move(temporary, targetPath, false);
+                }
+                return new(targetPath, before, before, 1, 0);
+            }
             using (var raw = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {

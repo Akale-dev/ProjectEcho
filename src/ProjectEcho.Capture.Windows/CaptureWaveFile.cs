@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using NAudio.Wave;
 
 [assembly: InternalsVisibleTo("ProjectEcho.Tests")]
+[assembly: InternalsVisibleTo("ProjectEcho.Export")]
 
 namespace ProjectEcho.Capture.Windows;
 

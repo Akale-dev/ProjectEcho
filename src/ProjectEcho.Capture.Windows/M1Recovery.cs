@@ -16,6 +16,8 @@ public sealed record M1RecoveryResult(CaptureResult Capture, bool HasCheckpoint,
     internal IReadOnlyDictionary<string, (string Id, string PcmHash)> VerifiedChunks { get; init; }
         = new Dictionary<string, (string, string)>();
     internal int CheckpointChunkCount { get; init; }
+    internal IReadOnlyDictionary<string, (long Bytes, string Hash)> VerifiedFiles { get; init; }
+        = new Dictionary<string, (long, string)>();
 }
 
 /// <summary>Actual bytes read/hashed in one stage; 100% is not a successful recovery verdict.</summary>
@@ -32,6 +34,10 @@ public static class M1Recovery
         Read(directory, cancellationToken, null);
 
     public static M1RecoveryResult Read(string directory, CancellationToken cancellationToken, IProgress<M1RecoveryProgress>? progress)
+        => Read(directory, cancellationToken, progress, null);
+
+    internal static M1RecoveryResult Read(string directory, CancellationToken cancellationToken,
+        IProgress<M1RecoveryProgress>? progress, ICollection<FileStream>? retainVerifiedFiles)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var reporter = new RecoveryProgressReporter(progress, cancellationToken);
@@ -259,6 +265,9 @@ public static class M1Recovery
         duration = checkpointDuration;
         var tracks = new List<CapturedTrack>();
         var verifiedChunks = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
+        var verifiedFiles = new Dictionary<string, (long Bytes, string Hash)>(StringComparer.OrdinalIgnoreCase);
+        string manifest = M1Paths.Resolve(directory, "meeting.json");
+        bool hasManifest = File.Exists(manifest);
         long pcmCompleted = 0, pcmTotal = checkpoint?.Values.Sum(water => water.Bytes) ?? 0;
         reporter.Report("pcm", 0, pcmTotal);
         foreach (var (id, water) in checkpoint ?? [])
@@ -272,10 +281,17 @@ public static class M1Recovery
                 if (wave.DataOffset != water.Offset) throw new InvalidDataException("WAV数据偏移与checkpoint不同。");
                 using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
                 if (stream.Length < checked(water.Offset + water.Bytes)) throw new InvalidDataException("WAV短于已确认水位，存在已保存数据损失。");
-                stream.Position = water.Offset;
-                if (HashBytes(stream, water.Bytes, cancellationToken, bytes =>
-                    { pcmCompleted += bytes; reporter.Report("pcm", pcmCompleted, pcmTotal); }) != water.Hash)
+                bool hashFile = hasManifest && file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase);
+                var hashes = HashChunk(stream, water, hashFile, cancellationToken, bytes =>
+                    { pcmCompleted += bytes; reporter.Report("pcm", pcmCompleted, pcmTotal); });
+                if (hashes.Pcm != water.Hash)
                     throw new InvalidDataException("已确认PCM哈希不匹配，存在损坏。");
+                if (hashes.File is { } fileHash)
+                {
+                    verifiedFiles.Add(file, (stream.Length, fileHash));
+                    // Acquire the caller's lease while the verifying stream still excludes writers and deletion.
+                    retainVerifiedFiles?.Add(File.OpenRead(file));
+                }
                 chunk.Packets.RemoveRange(water.PacketCount, chunk.Packets.Count - water.PacketCount);
                 tracks.Add(new(chunk.Segment.SourceId, file, chunk.Segment.Format, water.Frames, chunk.Packets.AsReadOnly(),
                     chunk.Segment.Id, chunk.Segment.ProcessingMode, chunk.Segment.ExcludedPause100ns));
@@ -285,8 +301,7 @@ public static class M1Recovery
             { issues.Add($"{id} 未恢复：{ex.Message}"); }
         }
         bool clean = issues.Count == 0 && checkpoint is not null;
-        string manifest = M1Paths.Resolve(directory, "meeting.json");
-        if (File.Exists(manifest))
+        if (hasManifest)
         {
             try
             {
@@ -334,11 +349,10 @@ public static class M1Recovery
                     ulong manifestOffset = entry.TryGetProperty("ExcludedPause100ns", out var offsetValue) ? offsetValue.GetUInt64() : 0;
                     if (manifestOffset != chunk.Segment.ExcludedPause100ns) throw new InvalidDataException("manifest 与segment暂停扣除不一致。");
                     string file = M1Paths.Resolve(directory, chunk.Path);
-                    using var stream = File.OpenRead(file);
-                    if (stream.Length != fileSizes[id]) filesTotal = null; // Changed size is still checked by the original hash rule.
-                    if (HashBytes(stream, stream.Length, cancellationToken, bytes =>
-                        { filesCompleted += bytes; reporter.Report("files", filesCompleted, filesTotal); }) != HashString(entry, "FileSha256"))
+                    if (!verifiedFiles.TryGetValue(file, out var checkedFile) || checkedFile.Bytes != fileSizes[id] ||
+                        checkedFile.Hash != HashString(entry, "FileSha256"))
                         throw new InvalidDataException("最终WAV文件hash不一致。");
+                    filesCompleted += checkedFile.Bytes; reporter.Report("files", filesCompleted, filesTotal);
                 }
                 bool storageComplete = m.GetProperty("storageComplete").GetBoolean();
                 duration = savedDuration;
@@ -360,7 +374,7 @@ public static class M1Recovery
             captureWarnings.Add("原件及索引已完成验证；旧式完整捕获/设备时钟条件未通过，Complete仍为false。");
         return new(new(directory, index, started, epoch, Math.Max(0, duration), tracks, clean && legacyClockComplete,
             captureWarnings.Concat(issues).ToArray(), timelinePolicy), checkpoint is not null, clean, issues, lastCheckpoint)
-            { IsSynthetic = synthetic, VerifiedChunks = verifiedChunks, CheckpointChunkCount = checkpoint?.Count ?? 0 };
+            { IsSynthetic = synthetic, VerifiedChunks = verifiedChunks, VerifiedFiles = verifiedFiles, CheckpointChunkCount = checkpoint?.Count ?? 0 };
     }
 
     public static CaptureResult RecoverTo(string sourceDirectory, string destinationDirectory)
@@ -551,6 +565,29 @@ public static class M1Recovery
         if (File.Exists(final) == File.Exists(partial)) throw new InvalidDataException("chunk final/partial缺失或并存，拒绝猜测原件。");
         return File.Exists(final) ? final : partial;
     }
+    private static (string Pcm, string? File) HashChunk(FileStream stream, Watermark water, bool wholeFile,
+        CancellationToken token, Action<int> progress)
+    {
+        using var pcm = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var file = wholeFile ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+        long pcmEnd = checked(water.Offset + water.Bytes), end = wholeFile ? stream.Length : pcmEnd;
+        stream.Position = wholeFile ? 0 : water.Offset;
+        byte[] buffer = new byte[65536];
+        while (stream.Position < end)
+        {
+            token.ThrowIfCancellationRequested();
+            long start = stream.Position;
+            int count = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, end - start));
+            if (count == 0) throw new EndOfStreamException();
+            file?.AppendData(buffer, 0, count);
+            long from = Math.Max(start, water.Offset), to = Math.Min(stream.Position, pcmEnd);
+            if (to <= from) continue;
+            int length = (int)(to - from);
+            pcm.AppendData(buffer, (int)(from - start), length); progress(length);
+        }
+        return (Convert.ToHexStringLower(pcm.GetHashAndReset()), file is null ? null : Convert.ToHexStringLower(file.GetHashAndReset()));
+    }
+
     private static string HashBytes(Stream stream, long bytes, CancellationToken cancellationToken = default,
         Action<int>? progress = null)
     {

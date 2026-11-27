@@ -71,7 +71,7 @@ public static class AudioImportService
             if (second != measurement) throw new InvalidDataException("导入解码的重复帧数/峰值检查不一致。");
             writer.Finish();
         }
-        var protection = TruePeakProtection.ProtectWave(raw, wave, cancellationToken);
+        var protection = TruePeakProtection.ProtectGeneratedWave(raw, wave, cancellationToken, null);
         M2FileSafety.DeleteGenerated(mixRoot, raw);
         string waveHash = M2FileSafety.Hash(wave, cancellationToken);
         long duration100ns = checked((long)((Int128)measurement.Frames * 10_000_000 / Rate));

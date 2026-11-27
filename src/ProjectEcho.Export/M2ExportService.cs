@@ -37,7 +37,7 @@ public static class M2ExportService
             // Sharing excludes writers/deletion throughout verification and rendering.
             foreach (string name in new[] { "meeting.json", "journal/capture-index.jsonl", "journal/events.jsonl" })
                 locks.Add(M2FileSafety.LockedRead(M2FileSafety.Inside(source, name)));
-            var recovery = M1Recovery.Read(source, cancellationToken, new RecoveryMixProgress(reporter)); cancellationToken.ThrowIfCancellationRequested();
+            var recovery = M1Recovery.Read(source, cancellationToken, new RecoveryMixProgress(reporter), locks); cancellationToken.ThrowIfCancellationRequested();
             if (!recovery.HasCheckpoint || recovery.Issues.Count != 0 ||
                 recovery.Capture.Tracks.Any(track => !track.WavePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("原件未通过存储/哈希验证；请先检查恢复状态，不能将缺失或损坏来源当作完整混音。 " + string.Join(" | ", recovery.Issues));
@@ -55,9 +55,9 @@ public static class M2ExportService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!M2FileSafety.IsInside(source, track.WavePath) || !expected.TryGetValue(track.WavePath, out string? hash))
                     throw new InvalidDataException("来源文件不在已验证清单内。");
-                var held = M2FileSafety.LockedRead(track.WavePath); locks.Add(held);
-                if (M2FileSafety.Hash(held, cancellationToken, (done, total) => reporter.Report(MixStages.Validating, verifiedBytes + done, sourceBytes)) != hash) throw new InvalidDataException("验证后来源文件发生改变。");
-                verifiedBytes += held.Length;
+                if (!recovery.VerifiedFiles.TryGetValue(track.WavePath, out var held) || held.Hash != hash)
+                    throw new InvalidDataException("验证后来源文件发生改变。");
+                verifiedBytes += held.Bytes;
                 sourceHashes.Add(new { sha256 = hash, sourceId = track.SourceId, frames = track.FrameCount });
             }
             cancellationToken.ThrowIfCancellationRequested(); reporter.Report(MixStages.Validating, verifiedBytes, sourceBytes, true);
@@ -72,7 +72,7 @@ public static class M2ExportService
                 if (check.FrameCount != frames) throw new InvalidDataException("混音 WAV 解码帧数与完整时间轴不同。");
             string protectedWave = M2FileSafety.Inside(outputDirectory, "mixed_full.peak-protected.wav");
             generated.Add(protectedWave);
-            var peakProtection = TruePeakProtection.ProtectWave(partial, protectedWave, cancellationToken, progress);
+            var peakProtection = TruePeakProtection.ProtectGeneratedWave(partial, protectedWave, cancellationToken, progress);
             ValidateTruePeak(peakProtection.After, frames);
             M2FileSafety.DeleteGenerated(outputDirectory, partial);
             M2FileSafety.NoReparse(wave); File.Move(protectedWave, wave, false);

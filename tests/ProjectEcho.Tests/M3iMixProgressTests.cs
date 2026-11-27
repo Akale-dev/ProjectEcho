@@ -22,7 +22,7 @@ internal static class M3iMixProgressTests
         foreach(var group in progress.Values.GroupBy(p=>p.Stage)) {
             long previous=-1;foreach(var p in group){Need(p.Completed>=previous,"Phase regressed: "+group.Key); previous=p.Completed;Need(p.Total is null || p.Completed<=p.Total,"Phase exceeds actual total.");}
         }
-        foreach(string stage in new[]{MixStages.ValidatingIndex,MixStages.ValidatingPcm,MixStages.ValidatingFiles,MixStages.Validating,MixStages.RenderAnalysis,MixStages.Rendering,MixStages.TruePeakAnalysis,MixStages.TruePeakProtection,MixStages.TruePeakVerification,MixStages.Hashing})
+        foreach(string stage in new[]{MixStages.ValidatingIndex,MixStages.ValidatingPcm,MixStages.ValidatingFiles,MixStages.Validating,MixStages.RenderAnalysis,MixStages.Rendering,MixStages.TruePeakAnalysis,MixStages.Hashing})
             Need(progress.Values.Any(p=>p.Stage==stage && p.Total is >0 && p.Completed==p.Total),"Missing measured phase: "+stage);
         Need(progress.Values.First().Stage==MixStages.Preparing && progress.Values.First().Total is null,"Preparation fabricated total.");
         Need(progress.Values.Count(p=>p.Stage==MixStages.Completed)==1 && progress.Values.Last().Stage==MixStages.Completed,"Completion missing, duplicated or premature.");
@@ -59,6 +59,23 @@ internal static class M3iMixProgressTests
             return;
         }
         throw new InvalidDataException("The final hash cancellation was ignored.");
+    }
+
+    internal static void SinglePass(string output)
+    {
+        string meeting = Fixture(output, "single-pass");
+        string original = Directory.GetFiles(Path.Combine(meeting, "sources"), "*.wav", SearchOption.AllDirectories).Single();
+        bool lockGap = false;
+        var progress = new ObserverProgress(p =>
+        {
+            if (p.Stage != MixStages.Validating) return;
+            try { using var exclusive = File.Open(original, FileMode.Open, FileAccess.Read, FileShare.None); lockGap = true; }
+            catch (IOException) { }
+        });
+        var mixed = M2ExportService.RenderMeeting(meeting, null, default, progress);
+        Need(!lockGap && mixed.WaveAppliedGain == 1 && !progress.Values.Any(p => p.Stage == MixStages.TruePeakVerification),
+            "A verified source was unlocked or unchanged PCM underwent a second true-peak scan.");
+        Need(M2SavedMixLoader.LoadLatest(meeting)?.WaveSha256 == mixed.WaveSha256, "Single-pass render failed disk-only verification.");
     }
 
     private static void Unknown()
