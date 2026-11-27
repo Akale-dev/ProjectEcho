@@ -248,6 +248,8 @@ public partial class MainWindow : Window
         if (!DataRootAvailable) { ShowDataRootState(); return false; }
         if (!fromReservation) scheduledRemoteOnly = false;
         var options = OptionsForCurrentSelection(trial);
+        bool defaultManualTitle = !fromReservation && (string.IsNullOrWhiteSpace(TitleBox.Text) || TitleBox.Text == autoTitle);
+        if (defaultManualTitle) options = options with { Title = SessionDefaults.Title(scheduleNow()) };
         var autoStop = AutoStopForCurrentSelection();
         confirmedAutoStop = autoStop;
         string titleBeforeStart = TitleBox.Text;
@@ -260,6 +262,11 @@ public partial class MainWindow : Window
         // clear a usable historical mix or strand every meeting in Faulted.
         if (!await ValidateRecordingBeforeStartAsync(options, trial)) { preparingCapturePreviewStop = false; UpdateControls(); return false; }
         if (WindowCloseRequested || deletingMeeting || !SessionRules.CanStart(state)) { preparingCapturePreviewStop = false; UpdateControls(); return false; }
+        if (defaultManualTitle)
+        {
+            TitleBox.Text = autoTitle = SessionDefaults.Title(scheduleNow());
+            options = options with { Title = autoTitle };
+        }
         if (!trial) BeginRecordingProcessing(options.SessionDirectory, options.Title);
         else ClearRecordingProcessing();
         pendingMeetingWhisperDefaults = trial ? null : PrepareNewMeetingWhisperDefaults();

@@ -117,6 +117,15 @@ public partial class MainWindow
         Need(noticeShown && TitleBox.Text == draft && Equals(EndpointBox.SelectedItem, endpointBefore) && endpointBefore is not null &&
             RecordingValidationText.IsVisible && HasValidationIssue(EndpointBox) && !microphoneEnabled && !microphoneRequested && host is null,
             "An asynchronous Host start failure erased the manual selection or hid the reason.");
+        var manualStart = new DateTimeOffset(2026, 11, 27, 14, 23, 45, TimeSpan.FromHours(8));
+        scheduleNow = () => manualStart;
+        string? titleAtRequest = null;
+        recordingPreflight = selection => { titleAtRequest = selection.Title; return new(false, ["synthetic preflight stop"], [], 0, 0, "synthetic"); };
+        TitleBox.Text = autoTitle = SessionDefaults.Title(manualStart.AddHours(-2));
+        await StartCaptureAsync(false);
+        Need(titleAtRequest == SessionDefaults.Title(manualStart), "Manual start retained the window's earlier default title.");
+        TitleBox.Text = "用户指定标题"; await StartCaptureAsync(false);
+        Need(titleAtRequest == "用户指定标题", "Manual start replaced an edited title.");
         return new { Status = "PASS", SourceMode = "SYNTHETIC FILES / INJECTED PREFLIGHT", MissingFieldsStopBeforePreflight = true,
             AutomaticMixIsWaveOnly = true,
             FailedPreflightKeepsHistoryAndDraft = true, DuplicateStartBlocked = true, ExistingMeetingsReplayedMuted = played,
