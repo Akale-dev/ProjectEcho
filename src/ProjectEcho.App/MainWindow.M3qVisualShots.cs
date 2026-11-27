@@ -522,6 +522,46 @@ public partial class MainWindow
                 await RenderAsync(); Save("38-library-drop-imported.png");
             }
             finally { levelPreviewNativeEnabled = false; importNoticeOverride = null; }
+            await transcriptWork.WaitAsync(token);
+            var previousFilter = RecoveryBox.Items.Filter;
+            using (var attempt = new CancellationTokenSource())
+            {
+                transcriptCancellation = attempt; transcriptBusy = true;
+                try
+                {
+                    SetRecognitionMeeting(directory); NavigateTo(4);
+                    RecoveryBox.Items.Filter = item => ((RecordingDirectory)item).Path != directory;
+                    using var progress = CreateRecognitionDisplay(directory, attempt.Token);
+                    progress.Report(new(LocalTranscriptionStage.LoadingModel));
+                    Need(RecognitionPill.IsVisible && !RecognitionPill.Content.ToString()!.Contains('%'), "Unreported percentage in toolbar.");
+                    progress.Report(new(LocalTranscriptionStage.Recognizing, 64));
+                    Need(RecognitionPill.Content.ToString() == "识别 64%" && selectedMeetingDirectory != directory,
+                        "Background meeting progress followed the selected row.");
+                    await RenderAsync(); Save("39-recognition-toolbar.png");
+                    Width = MinWidth; Height = MinHeight; state = SessionState.Recording; ChangeLanguage("en", persist: false);
+                    await RenderAsync(); Save("41-toolbar-minimum-en.png");
+                    Need(RecognitionPill.IsVisible && SessionStatePill.IsVisible && RecognitionPill.Content.ToString()!.Contains("64%") &&
+                        RecognitionPill.TranslatePoint(new Point(RecognitionPill.ActualWidth, 0), PageHeader).X <=
+                            RecordNavigationButton.TranslatePoint(new Point(), PageHeader).X &&
+                        LibraryNavigationButton.TranslatePoint(new Point(LibraryNavigationButton.ActualWidth, 0), PageHeader).X <=
+                            SessionStatePill.TranslatePoint(new Point(), PageHeader).X, "Status capsules cover navigation at minimum width.");
+                    state = SessionState.Idle; Width = 1280; Height = 720; ChangeLanguage("zh-CN", persist: false);
+                    RecognitionPill.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Need(selectedMeetingDirectory == directory && MainTabs.SelectedIndex == 1 && MeetingTabs.SelectedIndex == 3 &&
+                        view.WorkspaceTabs.SelectedIndex == 0, "Toolbar did not open the filtered-out recognition meeting.");
+                    progress.Report(new(LocalTranscriptionStage.Saving));
+                    Need(RecognitionPill.Content.ToString() == "正在保存文字…" && view.RecognitionProgressBar.IsIndeterminate,
+                        "Finalization was reported as measured recognition progress.");
+                    attempt.Cancel(); progress.Report(new(LocalTranscriptionStage.Recognizing, 99));
+                    Need(RecognitionPill.Content.ToString() == "正在保存文字…", "Cancelled attempt overwrote toolbar status.");
+                }
+                finally
+                {
+                    SetRecognitionMeeting(null); transcriptBusy = false; transcriptCancellation = null;
+                    RecoveryBox.Items.Filter = previousFilter; view.ProgressPanel.Visibility = Visibility.Collapsed; UpdateControls();
+                }
+                Need(!RecognitionPill.IsVisible, "Finished attempt left a toolbar capsule.");
+            }
             ChangeLanguage("en", persist: false); NavigateTo(4); await RenderAsync(); Save("26-settings-english-light.png");
             Need(InterfaceLanguageBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: "en" }, "The language pop-up does not follow the active language.");
             ChangeLanguage("zh-CN", persist: false);

@@ -258,7 +258,11 @@ public partial class MainWindow
         }
         view.MeetingText.Text = selected ? UiText.T("当前会议：") + SelectedMeetingText.Text : UiText.T("先在会议库选择一场已保存录音；可随后导入或识别。");
         if (recognitionMeetingDirectory is { } runningDirectory)
+        {
             view.MeetingText.Text += " · " + UiText.T("识别中…") + " " + MeetingDisplayName(runningDirectory);
+            view.ProgressPanel.Visibility = string.Equals(selectedMeetingDirectory, runningDirectory, StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
         view.ImportButton.IsEnabled = open && !transcriptBusy && selected && importFile is not null;
         view.RefreshButton.IsEnabled = open && !transcriptBusy && selected;
         view.SearchButton.IsEnabled = open && !transcriptBusy;
@@ -793,6 +797,12 @@ public partial class MainWindow
         catch (Exception ex) { transcriptionView!.StatusText.Text = UiText.T("配置未保存：") + ex.Message; }
     }
 
+    private RecognitionProgressDisplay CreateRecognitionDisplay(string directory, CancellationToken token) =>
+        new(transcriptionView!, () => transcriptBusy && !token.IsCancellationRequested &&
+                transcriptCancellation?.Token == token && IsRecognitionMeeting(directory),
+            () => string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase),
+            value => { toolbarRecognitionProgress = value; UpdateRecognitionPill(); });
+
     private async Task RunWhisperAsync()
     {
         var meeting = SelectedTranscriptMeeting(); var mix = currentMix ?? throw new InvalidOperationException(UiText.T("请先生成完整混音。"));
@@ -808,9 +818,7 @@ public partial class MainWindow
         UpdateTranscriptionControls();
         try
         {
-            using var display = new RecognitionProgressDisplay(view,
-                () => transcriptBusy && !token.IsCancellationRequested && transcriptCancellation?.Token == token &&
-                    string.Equals(selectedMeetingDirectory, meeting.Directory, StringComparison.OrdinalIgnoreCase));
+            using var display = CreateRecognitionDisplay(meeting.Directory, token);
             view.StatusText.Text = UiText.T("正在校验混音并准备 16 kHz 会后识别副本…");
             var audio = await Task.Run(() => AsrAudioPreparation.Prepare(mix.WavePath, mix.WaveSha256,
                 Path.Combine(meeting.Directory, "transcripts", "asr-inputs"), token), token);

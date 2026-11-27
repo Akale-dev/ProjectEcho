@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using ProjectEcho.Core;
 using ProjectEcho.Core.Library;
+using ProjectEcho.Core.Transcription;
 
 namespace ProjectEcho.App;
 
@@ -16,6 +17,7 @@ public partial class MainWindow
     private MeetingLibraryQuery libraryQuery = new();
     private bool deletingMeeting;
     private string? recognitionMeetingDirectory;
+    private LocalTranscriptionProgress? toolbarRecognitionProgress;
     private readonly Dictionary<string, Filing> filingDrafts = new(StringComparer.OrdinalIgnoreCase);
     private Filing? selectedFilingBaseline;
     private Action<string> openDataDirectory = path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
@@ -32,7 +34,34 @@ public partial class MainWindow
     private void SetRecognitionMeeting(string? directory)
     {
         recognitionMeetingDirectory = directory is null ? null : ValidateRecordingDirectory(directory);
+        toolbarRecognitionProgress = null;
+        RecognitionPill.ToolTip = directory is null ? null : MeetingDisplayName(directory);
+        UpdateRecognitionPill();
         foreach (var entry in RecoveryBox.Items.Cast<RecordingDirectory>()) entry.IsRecognizing = IsRecognitionMeeting(entry.Path);
+    }
+
+    private void UpdateRecognitionPill()
+    {
+        RecognitionPill.Visibility = recognitionMeetingDirectory is null ? Visibility.Collapsed : Visibility.Visible;
+        if (recognitionMeetingDirectory is null) return;
+        RecognitionPill.IsEnabled = CanNavigateMeetings;
+        RecognitionPill.Content = toolbarRecognitionProgress switch
+        {
+            { Stage: LocalTranscriptionStage.Recognizing, Percent: > 0 and <= 100 } value => UiText.F($"识别 {value.Percent}%"),
+            { Stage: LocalTranscriptionStage.Saving } => UiText.T("正在保存文字…"),
+            { Stage: LocalTranscriptionStage.LoadingModel } => UiText.T("加载识别模型…"),
+            { Stage: LocalTranscriptionStage.Validating } => UiText.T("校验识别文件…"),
+            _ => UiText.T("识别中…")
+        };
+    }
+
+    private void RecognitionPill_Click(object sender, RoutedEventArgs e)
+    {
+        if (recognitionMeetingDirectory is not { } directory) return;
+        // A filter can hide the active meeting. Navigation still targets the job's captured directory.
+        var entry = RecoveryBox.Items.Cast<RecordingDirectory>().FirstOrDefault(item => IsRecognitionMeeting(item.Path))
+            ?? new RecordingDirectory(directory, Path.GetFileName(directory));
+        NavigateToMeeting(entry, recognition: true);
     }
 
     private bool IsRecognitionMeeting(string directory) => string.Equals(directory, recognitionMeetingDirectory, StringComparison.OrdinalIgnoreCase);

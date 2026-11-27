@@ -123,5 +123,9 @@
   "请选择 WAV、MP3 或 M4A 文件。": "Choose a WAV, MP3, or M4A file.",
   "部分录音未能导入": "Audio import issues",
   "已取消余下文件的导入。": "Import of the remaining files was cancelled.",
-  "录音已开始，余下文件尚未导入。": "Recording has started. Remaining files were not imported."
+  "录音已开始，余下文件尚未导入。": "Recording has started. Remaining files were not imported.",
+  "识别 {0}%": "Transcribing {0}%",
+  "正在保存文字…": "Saving transcript…",
+  "加载识别模型…": "Loading model…",
+  "校验识别文件…": "Checking files…"
 }

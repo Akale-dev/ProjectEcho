@@ -11,14 +11,18 @@ internal sealed class RecognitionProgressDisplay : IDisposable
 {
     private readonly TranscriptionView view;
     private readonly Func<bool> isCurrent;
+    private readonly Func<bool>? showingMeeting;
+    private readonly Action<LocalTranscriptionProgress>? reportToolbar;
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private readonly DispatcherTimer timer;
     private LocalTranscriptionProgress? latest;
     private bool disposed;
 
-    internal RecognitionProgressDisplay(TranscriptionView view, Func<bool> isCurrent)
+    internal RecognitionProgressDisplay(TranscriptionView view, Func<bool> isCurrent, Func<bool>? showingMeeting = null,
+        Action<LocalTranscriptionProgress>? reportToolbar = null)
     {
         this.view = view; this.isCurrent = isCurrent;
+        this.showingMeeting = showingMeeting; this.reportToolbar = reportToolbar;
         view.ProgressPanel.Visibility = Visibility.Visible;
         view.RecognitionProgressBar.IsIndeterminate = true;
         view.RecognitionProgressBar.Value = 0;
@@ -31,6 +35,7 @@ internal sealed class RecognitionProgressDisplay : IDisposable
     {
         if (disposed || !isCurrent()) return;
         latest = value;
+        reportToolbar?.Invoke(value);
         Refresh();
     }
 
@@ -39,6 +44,8 @@ internal sealed class RecognitionProgressDisplay : IDisposable
     private void Refresh()
     {
         if (disposed || !isCurrent()) return;
+        view.ProgressPanel.Visibility = showingMeeting?.Invoke() == false ? Visibility.Collapsed : Visibility.Visible;
+        if (view.ProgressPanel.Visibility == Visibility.Collapsed) return;
         bool hasPercent = latest is { Stage: LocalTranscriptionStage.Recognizing, Percent: > 0 and <= 100 };
         view.RecognitionProgressBar.IsIndeterminate = !hasPercent;
         if (hasPercent) view.RecognitionProgressBar.Value = latest!.Percent!.Value;

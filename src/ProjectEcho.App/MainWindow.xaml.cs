@@ -203,6 +203,7 @@ public partial class MainWindow : Window
         UpdateScheduleControls(selectionEditable);
         UpdateMeetingEmptyState();
         UpdateRecordingIndicator();
+        UpdateRecognitionPill();
         UpdateLevelPreview();
     }
 
