@@ -491,6 +491,8 @@ public partial class MainWindow
                 "会议、录音与转写将移到数据目录内的 DeletedMeetings，可从该目录恢复。", UiText.T("删除"), UiText.T("取消"), destructive: true));
             await SaveDialogAsync("24-dialog-notice-light.png", AppDialog.Preview(this, UiText.T("当前字幕版本没有发现时间戳错误。"), null, UiText.T("好"), null, destructive: false));
             await SaveDialogAsync("46-recovery-before-mix.png", AppDialog.Preview(this, UiText.T(RecoveryMixNotice), null, UiText.T("好"), null, false));
+            await SaveDialogAsync("49-start-failure.png", AppDialog.Preview(this, UiText.T("请检查来源、设备和保存位置后重试。"),
+                null, UiText.T("好"), null, false));
             await SaveDialogAsync("47-large-index.png", AppDialog.Preview(this, UiText.T(LargeIndexNotice), null, UiText.T("好"), null, false));
             await SaveDialogAsync("48-close-background-jobs.png", AppDialog.Preview(this, UiText.T("后台任务仍在运行"),
                 UiText.T("关闭窗口会取消以下任务。") + "\n" + UiText.T("本地识别") + "\n" + UiText.T("混音"),

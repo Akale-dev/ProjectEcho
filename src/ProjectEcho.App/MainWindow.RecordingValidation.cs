@@ -99,7 +99,7 @@ public partial class MainWindow
             if (WindowCloseRequested) return false;
             if (!result.CanStart)
             {
-                HighlightRecordingErrors(result.Errors, options);
+                HighlightRecordingErrors(result.Errors);
                 ShowRecordingValidation(DescribePreflight(result, trial));
                 return false;
             }
@@ -110,7 +110,7 @@ public partial class MainWindow
         {
             if (!WindowCloseRequested)
             {
-                HighlightRecordingErrors([ex.Message], options);
+                HighlightRecordingErrors([ex.Message]);
                 ShowRecordingValidation(UiText.T("预检失败（未采集）：") + ex.Message);
             }
             return false;
@@ -118,7 +118,7 @@ public partial class MainWindow
         finally { preflighting = false; UpdateControls(); }
     }
 
-    private void HighlightRecordingErrors(IEnumerable<string> errors, CaptureOptions options)
+    private void HighlightRecordingErrors(IEnumerable<string> errors)
     {
         foreach (string error in errors)
         {

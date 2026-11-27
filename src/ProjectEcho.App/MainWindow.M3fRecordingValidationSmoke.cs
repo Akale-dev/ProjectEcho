@@ -103,6 +103,20 @@ public partial class MainWindow
         }
         state = SessionState.Idle; UpdateControls();
         Need(Directory.GetDirectories(RecordingsRoot).Length == 2 && host is null && !microphoneEnabled, "Invalid-start tests created a recording or enabled collection.");
+        ModeBox.SelectedIndex = 1; EndpointBox.SelectedIndex = 0; TitleBox.Text = draft;
+        var endpointBefore = EndpointBox.SelectedItem;
+        state = SessionState.Recording; starting = true; host = new CaptureHostClient();
+        bool noticeShown = false;
+        _ = Dispatcher.BeginInvoke(new Action(() =>
+        {
+            var dialog = Application.Current.Windows.OfType<AppDialog>().SingleOrDefault();
+            if (dialog is not null) { noticeShown = true; dialog.Close(); }
+        }));
+        HandleHostEvent(new(1, "", "", "error", "所选输出设备不可用。"));
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle, token);
+        Need(noticeShown && TitleBox.Text == draft && Equals(EndpointBox.SelectedItem, endpointBefore) && endpointBefore is not null &&
+            RecordingValidationText.IsVisible && HasValidationIssue(EndpointBox) && !microphoneEnabled && !microphoneRequested && host is null,
+            "An asynchronous Host start failure erased the manual selection or hid the reason.");
         return new { Status = "PASS", SourceMode = "SYNTHETIC FILES / INJECTED PREFLIGHT", MissingFieldsStopBeforePreflight = true,
             AutomaticMixIsWaveOnly = true,
             FailedPreflightKeepsHistoryAndDraft = true, DuplicateStartBlocked = true, ExistingMeetingsReplayedMuted = played,

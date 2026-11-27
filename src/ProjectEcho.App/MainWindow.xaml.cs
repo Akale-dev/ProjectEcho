@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private bool launching;
     private bool stopRequested;
     private bool isTrial;
+    private bool startedFromReservation;
     private bool microphoneEnabled;
     private bool microphoneRequested;
     private bool recoveryBusy;
@@ -268,6 +269,7 @@ public partial class MainWindow : Window
         LogRecordingStatus($"{VersionLabel} · Windows {Environment.OSVersion.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · NAudio 3.1.0\n录音请求：{options.Mode}；MicEnabled={options.MicrophoneEnabled}。");
         if (scheduledRemoteOnly) LogRecordingStatus(UiText.T("预约麦克风未连接，仅录远端。"));
         isTrial = trial;
+        startedFromReservation = fromReservation;
         fixedMicrophoneId = options.MicrophoneDeviceId;
         fixedMicrophoneName = options.MicrophoneEnabled ? (MicBox.SelectedItem as AudioDevice)?.Name : null;
         microphoneEnabled = options.MicrophoneEnabled;
@@ -331,11 +333,13 @@ public partial class MainWindow : Window
             MarkRecordingProcessingUnconfirmed();
             SetStatus(UiText.T("未确认完整录音：") + ex.Message);
             recordingLogDirectory = null;
-            ResetConsentAfterSession();
-            TitleBox.Text = titleBeforeStart;
-            HighlightRecordingErrors([ex.Message], options);
+            ResetConsentAfterSession(keepDraft: !fromReservation);
+            if (!fromReservation) TitleBox.Text = titleBeforeStart;
+            HighlightRecordingErrors([ex.Message]);
             ShowRecordingValidation(UiText.T("未确认完整录音：") + ex.Message);
             UpdateControls();
+            if (!fromReservation && !WindowCloseRequested && ex is not OperationCanceledException)
+                AppDialog.Inform(this, UiText.T("录音未能开始"), UiText.T(ex.Message));
             if (closeAfterSave) Close();
             return false;
         }
@@ -344,6 +348,7 @@ public partial class MainWindow : Window
     private async void HandleHostEvent(HostEvent value)
     {
         var eventHost = host;
+        bool startupFailure = value.Kind == "error" && starting && !stopRequested;
         var exitConfirmed = false;
         if (value.Kind is "saved" or "incomplete" or "recording_saved" or "recording_incomplete" or "error")
         {
@@ -564,8 +569,16 @@ public partial class MainWindow : Window
                 ConnectionText.Text = exitConfirmed ? UiText.T("捕获连接：CaptureHost 已退出") : UiText.T("捕获连接：未确认退出");
                 StorageText.Text = UiText.T("保存状态：未确认完整保存，原件保留");
                 SetStatus(UiText.F($"未确认完整保存：{value.Message}\n原件保留，未自动更换音源。{value.Result?.SessionDirectory}"));
-                ResetConsentAfterSession();
+                ResetConsentAfterSession(keepDraft: startupFailure && !startedFromReservation);
                 if (exitConfirmed && !isTrial) startupLibraryWork = RefreshStartupLibraryAsync();
+                if (startupFailure && exitConfirmed && !WindowCloseRequested)
+                {
+                    string reason = UiText.T(value.Message ?? "请检查来源、设备和保存位置后重试。");
+                    HighlightRecordingErrors([reason]);
+                    ShowRecordingValidation(UiText.T("录音未能开始") + "\n" + reason);
+                    UpdateControls();
+                    AppDialog.Inform(this, UiText.T("录音未能开始"), reason);
+                }
                 break;
         }
         UpdateControls();
@@ -595,7 +608,7 @@ public partial class MainWindow : Window
         return TimelineWaveRenderer.Render(result, destination);
     }
 
-    private void ResetConsentAfterSession()
+    private void ResetConsentAfterSession(bool keepDraft = false)
     {
         recordingLogDirectory = null;
         pendingRecordingLog.Clear();
@@ -610,11 +623,10 @@ public partial class MainWindow : Window
         fixedMicrophoneName = null;
         pendingMicrophone = null;
         SetMicrophoneRequested(false);
-        EndpointBox.SelectedIndex = -1; // A new meeting requires an explicit endpoint selection.
-        SourceBox.SelectedIndex = -1; // A completed meeting never reuses an old PID implicitly.
+        if (!keepDraft) { EndpointBox.SelectedIndex = -1; SourceBox.SelectedIndex = -1; }
         MicBox.SelectedIndex = -1;
         ResetRecordingLevelCounters();
-        SetDefaultTitle();
+        if (!keepDraft) SetDefaultTitle();
     }
 
     private void ShowPausedCaptureHealth()

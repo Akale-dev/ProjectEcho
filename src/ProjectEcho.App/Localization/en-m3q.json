@@ -1,4 +1,6 @@
 {
+  "录音未能开始": "Recording could not start",
+  "请检查来源、设备和保存位置后重试。": "Check the source, device and save location, then try again.",
   "同时放弃本场会议的 {0} 份未保存字幕草稿。": "This will also discard {0} unsaved subtitle drafts for this meeting.",
   "切换目录会丢弃这些草稿。": "Switching libraries will discard these drafts.",
   "放弃草稿并切换": "Discard drafts and switch",
