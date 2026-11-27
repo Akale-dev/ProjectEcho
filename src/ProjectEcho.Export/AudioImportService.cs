@@ -18,7 +18,9 @@ public static class AudioImportService
 
     public static bool SupportsExtension(string path) => Path.GetExtension(path).ToLowerInvariant() is ".wav" or ".mp3" or ".m4a";
 
-    public static ImportedAudioMeeting Import(string sourcePath, string recordingsRoot, CancellationToken cancellationToken = default)
+    /// <param name="title">Meeting title to record; the import time is used when none is given.</param>
+    public static ImportedAudioMeeting Import(string sourcePath, string recordingsRoot, CancellationToken cancellationToken = default,
+        string? title = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string source = M2FileSafety.FullPath(sourcePath), root = M2FileSafety.FullPath(recordingsRoot);
@@ -75,7 +77,8 @@ public static class AudioImportService
         }, cancellationToken);
         M2FileSafety.AtomicJson(M2FileSafety.Inside(pending, "meeting.json"), new
         {
-            schemaVersion = SchemaVersion, title = SessionDefaults.Title(DateTimeOffset.Now), project = SessionDefaults.DefaultProject,
+            schemaVersion = SchemaVersion, title = string.IsNullOrWhiteSpace(title) ? SessionDefaults.Title(DateTimeOffset.Now) : title.Trim(),
+            project = SessionDefaults.DefaultProject,
             importedAt = DateTimeOffset.UtcNow, isSynthetic = false, duration100ns,
             captureClockMetadataAvailable = false, recordingTimeKnown = false, timeline = Timeline,
             original = new { file = originalRelative, sha256 = originalHash, byteLength = original.Length },

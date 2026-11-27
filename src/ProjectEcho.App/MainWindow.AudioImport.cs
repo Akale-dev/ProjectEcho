@@ -100,6 +100,13 @@ public partial class MainWindow
         }
     }
 
+    // The file name is all that is known about an outside recording, so it names the meeting (same limits as a filed title).
+    private static string? ImportTitle(string path)
+    {
+        string name = new string(Path.GetFileNameWithoutExtension(path).Where(character => !char.IsControl(character)).ToArray()).Trim();
+        return name.Length == 0 ? null : name.Length > 200 ? name[..200] : name;
+    }
+
     // Shared by the user action and the real WPF integration test; no synthetic meeting metadata.
     private async Task<ImportedAudioMeeting> ImportAudioFileAsync(string sourcePath, CancellationToken token = default)
     {
@@ -115,7 +122,8 @@ public partial class MainWindow
         UpdateControls();
         try
         {
-            var result = await Task.Run(() => AudioImportService.Import(sourcePath, targetRoot, cancellation.Token), cancellation.Token);
+            string? title = ImportTitle(sourcePath);
+            var result = await Task.Run(() => AudioImportService.Import(sourcePath, targetRoot, cancellation.Token, title), cancellation.Token);
             snapshotWhisperDefaults(result.MeetingDirectory);
             renderedMeetings[result.MeetingDirectory] = result.Mix;
             if (!WindowCloseRequested && SessionRules.CanStart(state))

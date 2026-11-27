@@ -353,7 +353,7 @@
                     </Border>
                   </StackPanel>
                   <StackPanel x:Name="ScheduleArmedPanel" Grid.Row="2" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock Text="{DynamicResource Loc9FF97AB34159F42C}" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="ScheduleCountdownLabel" Text="{DynamicResource Loc9FF97AB34159F42C}" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
                     <Viewbox HorizontalAlignment="Center" StretchDirection="DownOnly" Height="124">
                       <TextBlock x:Name="ScheduleCountdownText" Text="00:00:00" FontFamily="{DynamicResource NumberFontFamily}" FontSize="124" FontWeight="Light" TextWrapping="NoWrap" LineHeight="124" LineStackingStrategy="BlockLineHeight"/>
                     </Viewbox>
@@ -386,7 +386,8 @@
                     </Grid>
                     <Button x:Name="ScheduleConfirmButton" Content="{DynamicResource Loc73ADA78E59AEDE25}" Style="{StaticResource StopButtonStyle}" FontSize="17" MinHeight="52" Visibility="Collapsed"/>
                     <Grid x:Name="ScheduleArmedActions" Visibility="Collapsed">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="124"/><ColumnDefinition Width="10"/><ColumnDefinition Width="124"/></Grid.ColumnDefinitions>
+                      <!-- The two side buttons are 124 wide while there is room and give way first in a narrow window. -->
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*" MaxWidth="124"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*" MaxWidth="124"/></Grid.ColumnDefinitions>
                       <Button x:Name="ScheduleStartNowButton" Style="{StaticResource LargeButton}" MinHeight="46">
                         <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="{DynamicResource AccentBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/><TextBlock Text="{DynamicResource Loc1DD550B353E87E37}"/></StackPanel>
                       </Button>

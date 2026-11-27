@@ -20,6 +20,27 @@ public static class Ui
     public static void SetState(DependencyObject element, string value) => element.SetValue(StateProperty, value);
 
     /// <summary>
+    /// A segmented control always has one segment chosen. A plain single-selection list lets Ctrl+click or
+    /// Ctrl+Space clear the chosen item; with this set the choice comes straight back.
+    /// </summary>
+    public static readonly DependencyProperty KeepSelectionProperty = DependencyProperty.RegisterAttached(
+        "KeepSelection", typeof(bool), typeof(Ui), new PropertyMetadata(false, (target, change) =>
+        {
+            if (target is not Selector selector) return;
+            selector.SelectionChanged -= RestoreSelection;
+            if ((bool)change.NewValue) selector.SelectionChanged += RestoreSelection;
+        }));
+    public static bool GetKeepSelection(DependencyObject element) => (bool)element.GetValue(KeepSelectionProperty);
+    public static void SetKeepSelection(DependencyObject element, bool value) => element.SetValue(KeepSelectionProperty, value);
+
+    private static void RestoreSelection(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (sender is Selector { SelectedIndex: < 0 } selector && ReferenceEquals(e.OriginalSource, selector) &&
+            e.RemovedItems.Count > 0 && selector.Items.Contains(e.RemovedItems[0]))
+            selector.SelectedItem = e.RemovedItems[0];
+    }
+
+    /// <summary>
     /// True while the window is being driven from the keyboard. Templates show their focus ring only then,
     /// so a mouse click leaves no ring behind on the control that was clicked.
     /// </summary>

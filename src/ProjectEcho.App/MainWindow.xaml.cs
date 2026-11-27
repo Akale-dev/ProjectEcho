@@ -68,7 +68,7 @@ public partial class MainWindow : Window
         InitializeLevelMeterDisplay();
         ResetRecordingLevelCounters();
         ShowDataRootState();
-        TitleBox.Text = SessionDefaults.Title(DateTimeOffset.Now);
+        SetDefaultTitle();
         EnvironmentText.Text = UiText.F($"Windows build {Environment.OSVersion.Version.Build} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · NAudio 3.1.0 · 不采集的预检");
         InitializeSchedule();
         initialized = true;
@@ -80,7 +80,9 @@ public partial class MainWindow : Window
         if (enumerateSourcesOnLoad) Loaded += async (_, _) =>
         {
             RestoreSchedule();
-            if (reservation is null) await RefreshSourcesAsync();
+            // A restored reservation keeps its own selection. The lists behind it are still read, so that
+            // cancelling or editing it leaves a page with every source, output device and microphone to choose from.
+            await RefreshSourcesAsync(reservation);
         };
         if (enumerateSourcesOnLoad) Activated += RefreshSourcesQuietly;
         interpolateRecordingClock = enumerateSourcesOnLoad;
@@ -102,9 +104,10 @@ public partial class MainWindow : Window
         LogRecordingStatus(message);
     }
 
-    private async Task RefreshSourcesAsync()
+    private async Task RefreshSourcesAsync(ScheduledRecording? restored = null)
     {
-        if (!SessionRules.CanStart(state) || ScheduleLocked || refreshing || WindowCloseRequested) return;
+        if (!SessionRules.CanStart(state) || refreshing || WindowCloseRequested) return;
+        if (restored is null ? ScheduleLocked : !ReferenceEquals(reservation, restored)) return;
         refreshing = true;
         UpdateControls();
         try
@@ -122,6 +125,8 @@ public partial class MainWindow : Window
             SetMicrophoneRequested(false);
             SetStatus(UiText.F($"发现 {snapshot.ProcessSources.Count} 个音频会话/树候选、{snapshot.RenderDevices.Count} 个输出端点、{snapshot.Microphones.Count} 个麦克风。请手动选择本次来源。\n") +
                 string.Join(Environment.NewLine, snapshot.Warnings));
+            if (restored is not null && ReferenceEquals(reservation, restored))
+                ApplyReservedSelection(restored, restored.Root, restored.Output, restored.Microphone);
         }
         catch (Exception ex) { SetStatus(UiText.T("来源枚举失败（未采集）：") + ex.Message); }
         finally { refreshing = false; RefreshButton.IsEnabled = true; ApplySourceFilter(); UpdateControls(); }
@@ -587,7 +592,7 @@ public partial class MainWindow : Window
         SourceBox.SelectedIndex = -1; // A completed meeting never reuses an old PID implicitly.
         MicBox.SelectedIndex = -1;
         ResetRecordingLevelCounters();
-        TitleBox.Text = SessionDefaults.Title(DateTimeOffset.Now);
+        SetDefaultTitle();
     }
 
     private void ShowPausedCaptureHealth()
@@ -600,7 +605,7 @@ public partial class MainWindow : Window
     private void SetMicrophoneRequested(bool enabled)
     {
         microphoneRequested = enabled;
-        if (!enabled) { ClearValidationIssue(MicBox); RefreshRecordingValidationMessage(); }
+        if (!enabled) { immediateMicrophoneId = null; ClearValidationIssue(MicBox); RefreshRecordingValidationMessage(); }
     }
 
     private async void Pause_Click(object sender, RoutedEventArgs e) =>
@@ -944,6 +949,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (windowCloseWork is not null) return;
         if (!ConfirmDiscardTranscriptDrafts()) return;
+        if (!ConfirmCloseWithReservation()) return;
         if (!SessionRules.CanStart(state))
         {
             if (state == SessionState.Stopping)

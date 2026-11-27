@@ -31,8 +31,10 @@ public partial class MainWindow
             await RequestControlAsync("auto_stop_settings", requested);
         UpdateControls();
     }
+    // The segmented control keeps one item chosen (Ui.KeepSelection); the fallback is the confirmed or default interval.
     private RecordingAutoStopOptions AutoStopForCurrentSelection() => new(AutoStopCheckBox.IsChecked == true,
-        int.Parse((string)((ListBoxItem)AutoStopMinutesBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
+        AutoStopMinutesBox.SelectedItem is ListBoxItem { Tag: string minutes }
+            ? int.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture) : confirmedAutoStop.SilenceMinutes);
 
     private void UpdateAutoStopControls(bool selectionEditable)
     {

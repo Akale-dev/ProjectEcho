@@ -47,9 +47,30 @@ public partial class MainWindow
         if (!initialized) return;
         ScheduleDateText.Visibility = ScheduleDateBox.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         var due = ReadScheduleTime();
-        ScheduleSummaryText.Text = due?.ToString("yyyy-MM-dd HH:mm") ?? "—";
+        ScheduleSummaryText.Text = due is { } shown ? UiText.F($"{ScheduleTimeText(shown)} 开始") : "—";
         ScheduleRelativeText.Text = due is { } time && time > scheduleNow()
-            ? UiText.F($"{Math.Ceiling((time - scheduleNow()).TotalMinutes):0} 分钟后") : UiText.T("请选择有效的未来时间。");
+            ? ScheduleWaitText(time - scheduleNow()) : UiText.T("请选择有效的未来时间。");
+    }
+
+    // "11月27日 周五 09:30" in the interface language. The year is shown only when it is not the current one.
+    private string ScheduleTimeText(DateTimeOffset time)
+    {
+        var local = time.LocalDateTime;
+        bool thisYear = local.Year == scheduleNow().LocalDateTime.Year;
+        if (UiText.Language == "en")
+            return local.ToString(thisYear ? "ddd, MMM d, HH:mm" : "ddd, MMM d, yyyy, HH:mm", CultureInfo.GetCultureInfo("en-US"));
+        return local.ToString(thisYear ? "M月d日 ddd HH:mm" : "yyyy年M月d日 ddd HH:mm",
+            CultureInfo.GetCultureInfo(UiText.Language == "zh-Hant" ? "zh-TW" : "zh-CN"));
+    }
+
+    private static string ScheduleWaitText(TimeSpan wait)
+    {
+        long minutes = (long)Math.Ceiling(wait.TotalMinutes);
+        if (minutes < 60) return UiText.F($"{minutes:0} 分钟后");
+        long hours = minutes / 60; minutes %= 60;
+        if (hours < 24) return minutes == 0 ? UiText.F($"{hours} 小时后") : UiText.F($"{hours} 小时 {minutes} 分钟后");
+        long days = hours / 24; hours %= 24;
+        return hours == 0 ? UiText.F($"{days} 天后") : UiText.F($"{days} 天 {hours} 小时后");
     }
 
     private void UpdateScheduleControls(bool selectionEditable)
@@ -63,7 +84,7 @@ public partial class MainWindow
         SchedulePanel.IsEnabled = selectionEditable;
         ScheduleConfirmButton.IsEnabled = selectionEditable && DataRootAvailable;
         ScheduleArmedPanel.Visibility = ScheduleArmedActions.Visibility = armed ? Visibility.Visible : Visibility.Collapsed;
-        ScheduleArmedActions.IsEnabled = !WindowCloseRequested && !scheduleStarting && !scheduleSaving;
+        ScheduleArmedActions.IsEnabled = !WindowCloseRequested && !scheduleStarting && !scheduleSaving && !refreshing;
         RecorderLivePanel.Visibility = RecorderStatePanel.Visibility = setup || armed ? Visibility.Collapsed : Visibility.Visible;
         if (setup || armed) StartButton.Visibility = Visibility.Collapsed;
         if (setup) UpdateScheduleTime();
@@ -73,9 +94,13 @@ public partial class MainWindow
     private void UpdateScheduleCountdown(ScheduledRecording saved)
     {
         var remaining = saved.Due - scheduleNow();
-        ScheduleCountdownText.Text = remaining <= TimeSpan.Zero ? "00:00:00"
-            : $"{(long)remaining.TotalHours:00}:{remaining.Minutes:00}:{remaining.Seconds:00}";
-        ScheduleArmedTimeText.Text = saved.Due.LocalDateTime.ToString("yyyy-MM-dd HH:mm");
+        // Past the appointed time the application is being waited for: the clock then shows how long that can last.
+        bool waiting = remaining <= TimeSpan.Zero;
+        var shown = waiting ? remaining + ScheduledRecording.Grace : remaining;
+        if (shown < TimeSpan.Zero) shown = TimeSpan.Zero;
+        ScheduleCountdownLabel.Text = UiText.T(waiting ? "还可等待" : "距开始还有");
+        ScheduleCountdownText.Text = $"{(long)shown.TotalHours:00}:{shown.Minutes:00}:{shown.Seconds:00}";
+        ScheduleArmedTimeText.Text = UiText.F($"{ScheduleTimeText(saved.Due)} 开始");
         string source = saved.Root?.Name ?? saved.Output!.Name;
         ScheduleCheckSourceText.Text = scheduleReadiness is { Action: ReservationAction.Wait } && remaining <= TimeSpan.Zero
             ? UiText.F($"正在等待 {source} · 最多 10 分钟") : UiText.F($"来源 · {source}");

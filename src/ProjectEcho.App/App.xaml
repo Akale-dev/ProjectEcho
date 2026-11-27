@@ -471,7 +471,7 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Segmented" TargetType="ListBox">
-      <Setter Property="ItemContainerStyle" Value="{StaticResource SegmentItem}"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource SegmentItem}"/><Setter Property="local:Ui.KeepSelection" Value="True"/>
       <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></Setter.Value></Setter>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox">

@@ -75,12 +75,26 @@ public partial class MainWindow
                 scheduleSleep = new ReservationSleepRequest(flags => { sleepCalls.Add(flags); return 1; });
                 Need(ScheduleKeepAwakeBox.IsChecked == true && ScheduleKeepAwakeBox.IsEnabled, "Keep-awake default.");
                 var click = new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent);
+                // A microphone that was already on comes back when scheduling is left; one switched on while scheduling does not.
+                SetMicrophoneRequested(true); StartModeBox.SelectedIndex = 1; StartModeBox.SelectedIndex = 0;
+                Need(microphoneRequested, "Opening and leaving scheduling switched off a microphone that was already on.");
+                SetMicrophoneRequested(false); StartModeBox.SelectedIndex = 1; SetMicrophoneRequested(true); StartModeBox.SelectedIndex = 0;
+                Need(!microphoneRequested, "Consent given for a scheduled start became an immediate one.");
                 StartModeBox.SelectedIndex = 1;
+                SetScheduleTime(clock.AddMinutes(95));
+                Need(ScheduleRelativeText.Text == "1 小时 35 分钟后", "Hours and minutes until the start: " + ScheduleRelativeText.Text);
+                SetScheduleTime(clock.AddHours(26));
+                Need(ScheduleRelativeText.Text == "1 天 2 小时后", "Days and hours until the start: " + ScheduleRelativeText.Text);
                 ScheduleIn15Button.RaiseEvent(click);
                 Need(SchedulePanel.IsVisible && ScheduleConfirmButton.IsVisible && !StartButton.IsVisible, "Schedule setup controls.");
+                Need(ScheduleRelativeText.Text == "15 分钟后" && ScheduleSummaryText.Text.StartsWith("1月20日 ", StringComparison.Ordinal) &&
+                    ScheduleSummaryText.Text.EndsWith(" 09:15 开始", StringComparison.Ordinal), "Start time wording: " + ScheduleSummaryText.Text);
                 await RenderAsync(); Save("17-schedule-setup-light.png");
                 SetMicrophoneRequested(true);
+                Need(TitleBox.Text == autoTitle, "The harness expects the untouched default title here.");
                 await ArmScheduleAsync();
+                Need(reservation?.Title == SessionDefaults.Title(reservation!.Due) && TitleBox.Text == reservation.Title,
+                    "An untouched default title did not take the appointed time: " + reservation.Title);
                 await CheckScheduleAsync();
                 Need(reservation?.Root == sources[0].Root && reservation.MicrophoneEnabled && reservation.AutoStop.Enabled &&
                     reservation.Project == SessionDefaults.DefaultProject && ScheduleArmedActions.IsVisible && !SourceBox.IsEnabled &&
@@ -91,21 +105,43 @@ public partial class MainWindow
                 SessionStatePill.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Need(MainTabs.SelectedIndex == 0, "Scheduled recording deep link.");
                 await RenderAsync(); Save("18-schedule-armed-light.png");
+                // The waiting panel at the smallest window, in Chinese and in English: no button text is cut or wrapped.
+                bool ArmedButtonsFit() => new[] { ScheduleStartNowButton, ScheduleEditButton, ScheduleCancelButton }.All(button =>
+                    M3dVisualChildren<System.Windows.Controls.TextBlock>(button).All(text => text.ActualHeight < 30 &&
+                        text.TranslatePoint(new Point(text.ActualWidth, 0), button).X <= button.ActualWidth - 4));
+                Width = MinWidth; Height = MinHeight; await RenderAsync(); Save("42-schedule-armed-minimum.png");
+                Need(RecordingScrollViewer.ScrollableHeight < 1 && ArmedButtonsFit(), "The waiting panel does not fit the minimum size.");
+                ChangeLanguage("en", persist: false); await RenderAsync(); Save("43-schedule-armed-minimum-en.png");
+                Need(RecordingScrollViewer.ScrollableHeight < 1 && ArmedButtonsFit(), "The waiting panel does not fit the minimum size in English.");
+                ChangeLanguage("zh-CN", persist: false); Width = 1280; Height = 720; await RenderAsync();
                 ScheduleEditButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Need(sleepCalls.SequenceEqual(new uint[] { 0x80000001, 0x80000000 }), "Sleep request did not end on edit.");
                 Need(reservation is null && SchedulePanel.IsVisible && SourceBox.IsEnabled && microphoneRequested, "Edit lost selection.");
                 ScheduleKeepAwakeBox.IsChecked = false;
                 Width = MinWidth; Height = MinHeight; await RenderAsync(); Save("36-schedule-sleep-allowed.png");
+                double restartChoiceHeight = ScheduleRestartBox.ActualHeight;
                 Need(RecordingScrollViewer.ScrollableHeight < 1 && ScheduleKeepAwakeBox.IsVisible &&
                     ScheduleNextHalfButton.TranslatePoint(new Point(ScheduleNextHalfButton.ActualWidth, 0), SchedulePanel).X <= SchedulePanel.ActualWidth + 1 &&
                     ScheduleKeepAwakeBox.TranslatePoint(new Point(0, ScheduleKeepAwakeBox.ActualHeight), RecordingStateCard).Y <=
                         ScheduleConfirmButton.TranslatePoint(new Point(), RecordingStateCard).Y, "Scheduled settings do not fit minimum size.");
                 ChangeLanguage("en", persist: false); await RenderAsync(); Save("40-schedule-minimum-en.png");
+                Need(ScheduleRestartBox.ActualHeight <= restartChoiceHeight + 1, "The restart choice wraps in English at the minimum size.");
                 ChangeLanguage("zh-CN", persist: false); Width = 1280; Height = 720;
                 ScheduleIn30Button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                // The time was changed after an edit: a default title follows the new time, a typed one is kept.
                 await ArmScheduleAsync();
+                Need(reservation?.Title == SessionDefaults.Title(clock.AddMinutes(30)), "A default title kept the time of the edited reservation.");
+                ScheduleEditButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                TitleBox.Text = "周会（手动标题）"; await ArmScheduleAsync();
+                Need(reservation?.Title == "周会（手动标题）", "A typed title was replaced.");
+                ScheduleEditButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                TitleBox.Text = autoTitle; await ArmScheduleAsync();
+                // Cancelling by hand keeps the chosen source and only switches the microphone off.
                 ScheduleCancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Need(reservation is null && StartButton.IsVisible && !microphoneRequested && !ScheduleArmedPanel.IsVisible, "Cancel retained consent.");
+                Need(SourceBox.SelectedItem is ProcessSource { Root.ProcessId: 18244 } && MicBox.SelectedItem is AudioDevice &&
+                    TitleBox.Text == autoTitle && TitleBox.Text != SessionDefaults.Title(clock.AddMinutes(30)),
+                    "Cancelling cleared the chosen source or left the reservation's title behind.");
                 Need(sleepCalls.Count == 2, "Disabled preference made a sleep request.");
                 var closingWindow = new MainWindow(enumerateSourcesOnLoad: false);
                 var exitFlags = new List<uint>();
@@ -113,6 +149,12 @@ public partial class MainWindow
                 closingWindow.Show();
                 closingWindow.ShowArmedReservation(new(1, clock.AddHours(1), sources[0].Root, null, null, false, true, true,
                     new(), "Synthetic", SessionDefaults.DefaultProject));
+                // Closing while a reservation waits asks first; declining leaves the window and the reservation as they were.
+                int closePrompts = 0;
+                closingWindow.confirmCloseWithReservationForSmoke = () => { closePrompts++; return false; };
+                closingWindow.Close();
+                Need(closePrompts == 1 && closingWindow.IsVisible && closingWindow.reservation is not null && exitFlags.Count == 1,
+                    "Closing with a waiting reservation did not ask first, or a declined close ended the wait.");
                 closingWindow.closeApproved = true; closingWindow.Close();
                 Need(exitFlags.SequenceEqual(new uint[] { 0x80000001, 0x80000000 }), "Closing an armed window leaked the sleep request.");
                 ScheduleKeepAwakeBox.IsChecked = true;
@@ -127,6 +169,8 @@ public partial class MainWindow
                     clock = reservation!.Due.AddMinutes(9);
                     await CheckScheduleAsync();
                     Need(reservation is not null && checkedOptions is null && host is null, "Absent target did not wait.");
+                    Need(ScheduleCountdownLabel.Text == "还可等待" && ScheduleCountdownText.Text == "00:01:00",
+                        "While the application is awaited the clock does not show the time that is left: " + ScheduleCountdownText.Text);
                     await RenderAsync(); Save("35-schedule-wait-for-app.png");
                     clock = clock.AddMinutes(1);
                     await CheckScheduleAsync();
@@ -140,6 +184,7 @@ public partial class MainWindow
                     Need(checkedOptions is { Mode: SourceMode.ProcessTree, MicrophoneEnabled: false, MicrophoneDeviceId: null } &&
                         checkedOptions.ProcessSource?.Root == sources[0].Root && scheduledRemoteOnly && host is null &&
                         !microphoneEnabled && reservation is null && StartButton.IsVisible, "Start now bypassed ordinary preflight or replaced mic.");
+                    Need(checkedOptions?.Title == SessionDefaults.Title(clock), "A default title did not take the actual start time: " + checkedOptions?.Title);
 
                     SourceBox.SelectedItem = SourceBox.Items.Cast<ProcessSource>().Single(item => item.Root == sources[0].Root);
                     StartModeBox.SelectedIndex = 1;
@@ -512,6 +557,8 @@ public partial class MainWindow
                     dropFiles.Select(CloseFixtureHash).SequenceEqual(dropHashes) && rejectedMessage?.Contains("notes.txt") == true &&
                     imported.Single(item => item.MeetingDirectory == selectedMeetingDirectory).OriginalSha256 == dropHashes[3],
                     "Dropped files were skipped, reordered, changed, or an unsupported input was accepted.");
+                Need(imported.Select(item => ReadFiling(item.MeetingDirectory).Title).ToHashSet().SetEquals(new[] { "one", "two", "three" }),
+                    "Imported meetings are not named after their files.");
                 Need(!ShowLibraryDrop(new DataObject(DataFormats.Text, "text"), DragDropEffects.Copy), "Text treated as a file.");
                 Need(reservation is not null && fakePreviews.Count == 1 && levelPreview is null && !microphoneEnabled && host is null,
                     "Importing into an armed library started audio or consumed the reservation.");
@@ -561,6 +608,14 @@ public partial class MainWindow
                     RecoveryBox.Items.Filter = previousFilter; view.ProgressPanel.Visibility = Visibility.Collapsed; UpdateControls();
                 }
                 Need(!RecognitionPill.IsVisible, "Finished attempt left a toolbar capsule.");
+                // A segmented control keeps one segment chosen. Ctrl+click on the chosen segment clears a plain list's
+                // selection, and code that read the choice afterwards used to throw with nothing to catch it.
+                foreach (var segmented in new System.Windows.Controls.ListBox[] { ModeBox, AutoStopMinutesBox, StartModeBox, ScheduleDateBox, ExportFormatBox, MeetingNavBox, ThemeBox })
+                {
+                    int chosen = segmented.SelectedIndex; segmented.UnselectAll();
+                    Need(chosen >= 0 && segmented.SelectedIndex == chosen, "A segmented control lost its selection: " + segmented.Name);
+                }
+                Need(AutoStopForCurrentSelection().SilenceMinutes is 1 or 5 or 10, "The auto-end interval cannot be read.");
             }
             ChangeLanguage("en", persist: false); NavigateTo(4); await RenderAsync(); Save("26-settings-english-light.png");
             Need(InterfaceLanguageBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: "en" }, "The language pop-up does not follow the active language.");
