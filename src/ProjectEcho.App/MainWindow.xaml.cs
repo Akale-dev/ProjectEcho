@@ -625,7 +625,7 @@ public partial class MainWindow : Window
 
     private void ShowMissingMicrophone()
     {
-        string message = UiText.T("请先选择麦克风，再点击图标开启本机Mic录音。");
+        string message = UiText.T("请先选择麦克风，再打开本机Mic录音开关。");
         SetValidationIssue(MicBox, message);
         ShowRecordingValidation(message);
     }
@@ -674,8 +674,8 @@ public partial class MainWindow : Window
         }
     }
 
-    // Discard: the recording is stopped and saved exactly like any other, so nothing is cut off or half written,
-    // and the saved meeting is then moved out of the library into DeletedMeetings instead of being opened and mixed.
+    // Discard: the recording is stopped and saved exactly like any other, so the capture ends cleanly and no file
+    // is left half written; the saved meeting is then deleted for good instead of being opened and mixed.
     private bool discardRecordingRequested;
     private Func<bool>? discardConfirmationOverride;
 
@@ -683,7 +683,7 @@ public partial class MainWindow : Window
     {
         if (isTrial || starting || state is not (SessionState.Recording or SessionState.Paused)) return;
         bool confirmed = discardConfirmationOverride?.Invoke() ?? AppDialog.Confirm(this, UiText.T("放弃这次录音？"),
-            UiText.T("已录的内容不会进入会议库，会移到数据目录内的 DeletedMeetings。"), UiText.T("放弃录音"), UiText.T("继续录音"), destructive: true);
+            UiText.T("已录的内容会被直接删除，无法恢复。"), UiText.T("放弃录音"), UiText.T("继续录音"), destructive: true);
         // The session may have ended by itself while the question was open.
         if (!confirmed || state is not (SessionState.Recording or SessionState.Paused)) return;
         discardRecordingRequested = true;
@@ -697,15 +697,17 @@ public partial class MainWindow : Window
         ClearRecordingProcessing();
         try
         {
-            string moved = await Task.Run(() => new ProjectEcho.Core.Library.MeetingLibraryIndex(root).MoveToTrash(directory));
+            string? leftover = await Task.Run(() => new ProjectEcho.Core.Library.MeetingLibraryIndex(root).DeletePermanently(directory));
             state = SessionState.Idle; elapsedUs = 0; pausedRecordingElapsedUs = null; mixedPath = null; currentMix = null;
             StorageText.Text = UiText.T("保存状态：尚未创建本次录音");
-            SetStatus(UiText.T("已放弃这次录音，没有加入会议库。") + "\n" + moved);
+            SetStatus(leftover is null ? UiText.T("已放弃这次录音，录音文件已删除。")
+                : UiText.T("这次录音已不在会议库，但有文件没能删除，仍在：") + leftover);
             return true;
         }
         catch (Exception ex)
         {
-            SetStatus(UiText.T("没能移走放弃的录音，它仍保存在会议库里：") + ex.Message);
+            // Nothing was moved or deleted: the saved meeting is intact and is shown as such.
+            SetStatus(UiText.T("没能删除放弃的录音，它仍保存在会议库里：") + ex.Message);
             return false;
         }
     }

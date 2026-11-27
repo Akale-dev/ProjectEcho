@@ -154,10 +154,6 @@
               <Border x:Name="RecordingSourceCard" Style="{StaticResource Card}">
                 <Grid x:Name="SelectionPanel">
                   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="46"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <Border x:Name="RecordingValidationPanel" Background="{DynamicResource DangerSoftBrush}" CornerRadius="11,11,0,0" Padding="16,8">
-                    <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Visibility, ElementName=RecordingValidationText}" Value="Collapsed"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
-                    <TextBlock x:Name="RecordingValidationText" Visibility="Collapsed" Foreground="{DynamicResource DangerTextBrush}"/>
-                  </Border>
                   <DockPanel Grid.Row="1" Margin="16,0,12,0" LastChildFill="False">
                     <TextBlock Text="{DynamicResource LocE502AF78A8DA80A4}" Style="{StaticResource SectionTitle}" DockPanel.Dock="Left" Margin="0,0,12,0"/>
                     <ListBox x:Name="ModeBox" DockPanel.Dock="Left" Style="{StaticResource Segmented}" SelectionChanged="Selection_Changed" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Loc743F043BA24F457C}">
@@ -211,6 +207,15 @@
                         </Style.Triggers>
                       </Style></TextBlock.Style>
                     </TextBlock>
+                    <!-- Validation message: floats over the bottom of the list, takes no room and lets clicks through. -->
+                    <Border x:Name="RecordingValidationPanel" Grid.Row="1" Panel.ZIndex="5" VerticalAlignment="Bottom" Margin="4,0,4,2" IsHitTestVisible="False"
+                            Background="{DynamicResource DangerSoftBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="9" Padding="12,8,14,9">
+                      <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Visibility, ElementName=RecordingValidationText}" Value="Collapsed"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
+                      <DockPanel LastChildFill="True">
+                        <Path DockPanel.Dock="Left" Data="{StaticResource IconWarning}" Style="{StaticResource Icon}" Stroke="{DynamicResource DangerTextBrush}" Width="15" Height="15" Margin="0,2,9,0" VerticalAlignment="Top"/>
+                        <TextBlock x:Name="RecordingValidationText" Visibility="Collapsed" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" LineHeight="19" MaxHeight="114"/>
+                      </DockPanel>
+                    </Border>
                     <DockPanel Grid.RowSpan="2">
                       <DockPanel.Style><Style TargetType="DockPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ModeBox}" Value="1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></DockPanel.Style>
                       <Border DockPanel.Dock="Bottom" Style="{StaticResource Well}" Padding="14,10" Margin="0,8,0,0">

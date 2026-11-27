@@ -83,13 +83,35 @@ public partial class MainWindow
             }
             useDarkTheme = false; ApplyVisualTheme();
 
-            // "Choose a microphone first" is a hint: it leaves once the user turns to another choice, without the microphone being picked.
+            // Red hints: they float over the list without moving anything, stay on a click in empty space or on the flagged
+            // field, and leave when another control is used. The same rule holds for the microphone and the source.
+            void Press(UIElement target) => target.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseDownEvent });
+            Point Place(FrameworkElement element) => element.TranslatePoint(new Point(), RootGrid);
+            SourceBox.SelectedIndex = 0; await RenderAsync();
+            var before = new FrameworkElement[] { ModeBox, SourceSearchBox, SourceBox, MicBox, AutoStopCheckBox, TitleBox }.Select(Place).ToArray();
             MicBox.SelectedIndex = -1; SetMicrophoneRequested(false); ShowMissingMicrophone(); await RenderAsync();
-            Need(HasValidationIssue(MicBox) && RecordingValidationText.IsVisible, "The missing-microphone hint was not shown.");
-            SourceBox.SelectedIndex = 1; await RenderAsync();
+            Need(HasValidationIssue(MicBox) && RecordingValidationText.IsVisible && RecordingValidationPanel.IsVisible, "The missing-microphone hint was not shown.");
+            Need(new FrameworkElement[] { ModeBox, SourceSearchBox, SourceBox, MicBox, AutoStopCheckBox, TitleBox }.Select(Place).SequenceEqual(before), "Showing a hint moved the controls of the card.");
+            Rect hintBox = RecordingValidationPanel.TransformToAncestor(RootGrid).TransformBounds(new Rect(RecordingValidationPanel.RenderSize));
+            Rect listBox = SourceBox.TransformToAncestor(RootGrid).TransformBounds(new Rect(SourceBox.RenderSize));
+            Need(hintBox.Height > 20 && hintBox.Top >= listBox.Top && hintBox.Bottom <= listBox.Bottom + 1 && !RecordingValidationPanel.IsHitTestVisible,
+                "The hint is not a click-through overlay inside the source list area.");
+            Save("32-record-hint-light.png");
+            Press(RecordingStateCard); Press(SelectionPanel); Press(MicBox);
+            Need(HasValidationIssue(MicBox) && RecordingValidationText.IsVisible, "A click in empty space, or on the flagged field itself, removed the hint.");
+            Press(TitleBox);
             Need(!HasValidationIssue(MicBox) && !RecordingValidationText.IsVisible && !microphoneRequested && MicBox.SelectedIndex == -1,
-                "Choosing another source left the missing-microphone hint on screen, or changed the microphone.");
+                "Using another control left the missing-microphone hint on screen, or changed the microphone.");
+            SourceBox.SelectedIndex = -1; string missingSource = UiText.T("请选择本次录音的进程声音来源。");
+            SetValidationIssue(SourceBox, missingSource); ShowRecordingValidation(missingSource); await RenderAsync();
+            Press(RecordingStateCard); Press((UIElement)SourceBox.ItemContainerGenerator.ContainerFromIndex(1));
+            Need(HasValidationIssue(SourceBox) && RecordingValidationText.IsVisible, "A click in empty space, or inside the flagged source list, removed the source hint.");
+            Press(SettingsNavigationButton);
+            Need(!HasValidationIssue(SourceBox) && !RecordingValidationText.IsVisible && SourceBox.SelectedIndex == -1, "Going to another page left the source hint on screen.");
+            SetValidationIssue(SourceBox, missingSource); ShowRecordingValidation(missingSource);
             MicBox.SelectedIndex = 0;
+            Need(!HasValidationIssue(SourceBox) && !RecordingValidationText.IsVisible, "Choosing in another field by keyboard left the source hint on screen.");
 
             // Search drop-down: every running application, including the ones already listed; picking one selects it, adding it when needed.
             SourceBox.SelectedIndex = -1; await ShowSourceApplicationsAsync(evenWhenEmpty: true); await RenderAsync();
@@ -345,13 +367,15 @@ public partial class MainWindow
             await SaveElementAsync("31-meeting-menu-light.png", menuAnchor.ContextMenu);
             menuAnchor.ContextMenu.IsOpen = false;
 
-            // Discarding a saved recording moves it out of the library into DeletedMeetings and returns to the idle state.
+            // Discarding a saved recording deletes it for good, leaves the other meetings alone and returns to the idle state.
             string discardedMeeting = Path.Combine(RecordingsRoot, "synthetic-discarded-meeting");
             WriteCloseFixture(discardedMeeting);
+            string keptFile = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).First(); long keptLength = new FileInfo(keptFile).Length;
             state = SessionState.Saved; elapsedUs = 2_000_000;
             Need(await DiscardSavedRecordingAsync(discardedMeeting) && !Directory.Exists(discardedMeeting) && state == SessionState.Idle && elapsedUs == 0 &&
-                Directory.EnumerateDirectories(Path.Combine(dataRoot, "DeletedMeetings"), "synthetic-discarded-meeting", SearchOption.AllDirectories).Count() == 1,
-                "A discarded recording stayed in the library, was not kept in DeletedMeetings, or left a saved state behind: " + StatusBox.Text);
+                !Directory.EnumerateFileSystemEntries(dataRoot, "synthetic-discarded-meeting", SearchOption.AllDirectories).Any() &&
+                Directory.Exists(directory) && new FileInfo(keptFile).Length == keptLength,
+                "A discarded recording was not deleted completely, another meeting was touched, or a saved state was left behind: " + StatusBox.Text);
             UpdateControls();
 
             ChangeLanguage("en", persist: false); NavigateTo(4); await RenderAsync(); Save("26-settings-english-light.png");
@@ -359,7 +383,7 @@ public partial class MainWindow
             ChangeLanguage("zh-CN", persist: false);
             return new { Status = "PASS", Images = images, CaptureStarted = false, MicrophoneCollected = false, PlaybackStarted = false,
                 CheckBoxHadKeyboardFocus = checkBoxHadKeyboardFocus, SubtitleUndoRestoresSavedCue = true, ReturnsToMeetingAfterRecordingPage = true, NotesSavedInFiling = true,
-                SilentMeetingClientListed = true, RunningApplicationPickedFromSearch = true, MicrophoneHintLeavesOnOtherChoice = true, DiscardMovesToDeletedMeetings = true, TabularDigits = true, ClockInterpolatesAtMost400Ms = true, PlainMeterWording = true, ClockCadence = clockCadence,
+                SilentMeetingClientListed = true, RunningApplicationPickedFromSearch = true, HintsStayOnEmptyClickAndLeaveOnOtherControl = true, HintDoesNotMoveLayout = true, DiscardDeletesRecording = true, TabularDigits = true, ClockInterpolatesAtMost400Ms = true, PlainMeterWording = true, ClockCadence = clockCadence,
                 Source = "SYNTHETIC SOURCES / SYNTHETIC TWO-SECOND MEETING / DISPLAY-ONLY RECORDING STATE" };
         }
         finally

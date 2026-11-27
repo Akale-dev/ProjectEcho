@@ -91,7 +91,9 @@
   "没有匹配的应用": "No matching app",
   "放弃录音": "Discard recording",
   "放弃这次录音？": "Discard this recording?",
-  "已录的内容不会进入会议库，会移到数据目录内的 DeletedMeetings。": "What has been recorded will not enter the meeting library; it is moved to DeletedMeetings in the data folder.",
-  "已放弃这次录音，没有加入会议库。": "This recording was discarded and not added to the library.",
-  "没能移走放弃的录音，它仍保存在会议库里：": "The discarded recording could not be moved; it is still saved in the library: "
+  "已录的内容会被直接删除，无法恢复。": "What has been recorded is deleted and cannot be recovered.",
+  "已放弃这次录音，录音文件已删除。": "This recording was discarded and its files were deleted.",
+  "这次录音已不在会议库，但有文件没能删除，仍在：": "This recording is no longer in the library, but some files could not be deleted and remain in: ",
+  "没能删除放弃的录音，它仍保存在会议库里：": "The discarded recording could not be deleted; it is still saved in the library: ",
+  "请先选择麦克风，再打开本机Mic录音开关。": "Choose a microphone first, then turn the microphone switch on."
 }

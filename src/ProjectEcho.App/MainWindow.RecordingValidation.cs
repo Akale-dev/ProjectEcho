@@ -19,27 +19,36 @@ public partial class MainWindow
         };
         foreach (var field in new System.Windows.Controls.Primitives.Selector[] { SourceBox, EndpointBox, MicBox })
             field.SelectionChanged += (_, _) => { ClearValidationIssue(SelectionPanel); RefreshRecordingValidationMessage(); };
-        foreach (var field in new System.Windows.Controls.Primitives.Selector[] { ModeBox, SourceBox, EndpointBox, AutoStopMinutesBox })
-            field.SelectionChanged += (_, _) => { if (!mergingSources) DismissMicrophoneHint(); };
-        // Any click outside the microphone controls moves on from the hint as well.
+        // A red hint answers one action (start, or the microphone switch). It stays while the user reads it or clicks
+        // empty space, and leaves when they use another control or go to another page. Using the flagged field itself
+        // keeps it until that field is corrected. Choosing something in another field by keyboard counts the same.
+        foreach (var field in new System.Windows.Controls.Primitives.Selector[] { ModeBox, SourceBox, EndpointBox, MicBox, AutoStopMinutesBox })
+            field.SelectionChanged += (_, _) => { if (!mergingSources) DismissRecordingHints(field); };
         PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (!HasValidationIssue(MicBox)) return;
+            if (!RecordingValidationFields.Any(HasValidationIssue)) return;
+            bool control = false;
             for (DependencyObject? element = e.OriginalSource as DependencyObject; element is not null;
                  element = element is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
                      ? System.Windows.Media.VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element))
-                if (ReferenceEquals(element, MicBox) || ReferenceEquals(element, MicControlButton)) return;
-            DismissMicrophoneHint();
+            {
+                if (element is System.Windows.Controls.Primitives.ScrollBar && !control) return; // scrolling is not a choice
+                if (element is FrameworkElement field && field != SelectionPanel && field != DataRootButton && HasValidationIssue(field)) return;
+                if (element is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.ListBoxItem or System.Windows.Controls.ComboBox or
+                    System.Windows.Controls.Primitives.TextBoxBase or System.Windows.Controls.Slider or System.Windows.Controls.TabItem) control = true;
+            }
+            if (control) DismissRecordingHints(null);
         };
     }
 
-    // "Choose a microphone first" answers one click on the switch. It is a hint, not a blocked start: once the
-    // user turns to something else it goes away. A start blocked by a requested microphone without a device stays.
-    private void DismissMicrophoneHint()
+    private void DismissRecordingHints(FrameworkElement? except)
     {
-        if (!HasValidationIssue(MicBox) || microphoneRequested) return;
-        ClearValidationIssue(MicBox);
+        if (!RecordingValidationFields.Any(HasValidationIssue)) return;
+        foreach (var field in RecordingValidationFields)
+            // An unavailable data folder is a standing condition, not a hint; it stays until the folder is usable.
+            if (!ReferenceEquals(field, except) && !(field == DataRootButton && dataRootUnavailableMessage is not null)) ClearValidationIssue(field);
         RefreshRecordingValidationMessage();
+        if (dataRootUnavailableMessage is { } unavailable && HasValidationIssue(DataRootButton)) RecordingValidationText.Text = unavailable;
     }
 
     private void RefreshRecordingValidationMessage()

@@ -14,6 +14,7 @@ internal static class M3cSqliteTests
         run("M3C-SYNTH SQLite corrupt and future cache rebuild preserves original and cache evidence", () => Rebuild(root));
         run("T50/M3C-SYNTH SQLite tampered paths and linked meeting metadata never escape data root", () => Safety(root));
         run("M3C-SYNTH SQLite recoverable deletion and rebuild cannot resurrect deleted meeting", () => Trash(root));
+        run("T50/M3.1-SYNTH permanent deletion removes one meeting only, read-only files included, and rejects outside paths", () => Permanent(root));
         run("M3C-SYNTH SQLite concurrent instances and cancellation retain complete metadata snapshots", () => Concurrency(root));
         run("T38/M3C-SYNTH SQLite FTS Chinese short strings literal operators and case-insensitive English", () => Search(root));
         run("T38/M3C-SYNTH SQLite revision refresh reopen and cache deletion preserve authoritative results", () => SearchRevisions(root));
@@ -94,6 +95,27 @@ internal static class M3cSqliteTests
         })!;
         childProcess.WaitForExit(); Need(childProcess.ExitCode == 0, "测试子junction创建失败，不能标通过。");
         Reject(() => index.MoveToTrash(meeting)); Need(Directory.Exists(meeting), "删除检查失败仍移动了会议。");
+    }
+
+    private static void Permanent(string root)
+    {
+        string data = NewRoot(root, "permanent");
+        string discard = Meeting(data, "discard-me", "放弃", "项目", "2026-09-30T12:00:00Z", 1000);
+        string keep = Meeting(data, "keep-me", "保留", "项目", "2026-09-30T13:00:00Z", 1000);
+        string kept = Hash(Path.Combine(keep, "meeting.json"));
+        Directory.CreateDirectory(Path.Combine(discard, "sources"));
+        string locked = Path.Combine(discard, "sources", "remote.wav"); File.WriteAllBytes(locked, new byte[64]);
+        File.SetAttributes(locked, FileAttributes.ReadOnly);
+        var index = new MeetingLibraryIndex(data); index.Refresh();
+        Reject(() => index.DeletePermanently(data)); Reject(() => index.DeletePermanently(Path.Combine(data, "..", "other")));
+        Need(Directory.Exists(discard) && Directory.Exists(keep), "越界拒绝仍删除了会议。");
+        Need(index.DeletePermanently(discard) is null, "永久删除留下了未删除的文件。");
+        Need(!Directory.Exists(discard) && !Directory.EnumerateFileSystemEntries(data, "discard-me", SearchOption.AllDirectories).Any() &&
+            !Directory.EnumerateFileSystemEntries(Path.Combine(data, "DeletedMeetings")).Any(), "永久删除后数据目录内仍有这场会议或残留容器。");
+        Need(Directory.Exists(keep) && Hash(Path.Combine(keep, "meeting.json")) == kept && index.Query().Single().Directory == keep,
+            "永久删除影响了另一场会议或会议库。");
+        File.Delete(index.DatabasePath); index.Refresh();
+        Need(new MeetingLibraryIndex(data).Query().Single().Directory == keep, "重建后已删除的会议复活，或保留的会议丢失。");
     }
 
     private static void Trash(string root)

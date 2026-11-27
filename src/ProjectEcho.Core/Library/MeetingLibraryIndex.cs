@@ -152,6 +152,25 @@ public sealed class MeetingLibraryIndex
         }
     }
 
+    /// <summary>
+    /// Deletes a meeting for good. One rename first takes it out of the library, exactly as recoverable deletion
+    /// does; its files are deleted afterwards. If a file cannot be deleted the remainder stays in DeletedMeetings,
+    /// never back in the library, and its folder is returned; null means everything is gone.
+    /// </summary>
+    public string? DeletePermanently(string meetingDirectory)
+    {
+        string container = Path.GetDirectoryName(MoveToTrash(meetingDirectory))!;
+        try
+        {
+            // Finished originals may be read-only; this folder holds nothing but the meeting just moved here.
+            foreach (string file in System.IO.Directory.EnumerateFiles(container, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
+            System.IO.Directory.Delete(container, recursive: true);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return container; }
+    }
+
     private string ValidateMeetingDirectory(string directory)
     {
         string full = TranscriptFiles.LocalPath(directory).TrimEnd(Path.DirectorySeparatorChar);
