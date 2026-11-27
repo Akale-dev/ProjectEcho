@@ -344,6 +344,7 @@ public partial class MainWindow : Window
             if (!fromReservation) TitleBox.Text = titleBeforeStart;
             HighlightRecordingErrors([ex.Message]);
             ShowRecordingValidation(UiText.T("未确认完整录音：") + ex.Message);
+            if (!trial && Directory.Exists(options.SessionDirectory)) startupLibraryWork = RefreshStartupLibraryAsync();
             UpdateControls();
             if (!fromReservation && !WindowCloseRequested && ex is not OperationCanceledException)
                 AppDialog.Inform(this, UiText.T("录音未能开始"), UiText.T(ex.Message));
@@ -577,7 +578,6 @@ public partial class MainWindow : Window
                 StorageText.Text = UiText.T("保存状态：未确认完整保存，原件保留");
                 SetStatus(UiText.F($"未确认完整保存：{value.Message}\n原件保留，未自动更换音源。{value.Result?.SessionDirectory}"));
                 ResetConsentAfterSession(keepDraft: startupFailure && !startedFromReservation);
-                if (exitConfirmed && !isTrial) startupLibraryWork = RefreshStartupLibraryAsync();
                 if (startupFailure && exitConfirmed && !WindowCloseRequested)
                 {
                     string reason = UiText.T(value.Message ?? "请检查来源、设备和保存位置后重试。");
@@ -588,6 +588,7 @@ public partial class MainWindow : Window
                 }
                 break;
         }
+        if (exitConfirmed && !isTrial && state == SessionState.StoppedWithError) startupLibraryWork = RefreshStartupLibraryAsync();
         UpdateControls();
         if (closeAfterSave && SessionRules.CanStart(state)) Close();
     }

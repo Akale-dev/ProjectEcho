@@ -126,6 +126,23 @@ public partial class MainWindow
         Need(titleAtRequest == SessionDefaults.Title(manualStart), "Manual start retained the window's earlier default title.");
         TitleBox.Text = "用户指定标题"; await StartCaptureAsync(false);
         Need(titleAtRequest == "用户指定标题", "Manual start replaced an edited title.");
+        await startupLibraryWork;
+        string crashed = Path.Combine(RecordingsRoot, "20261127-123456-synthetic");
+        using (var storage = new M1Storage(crashed, 1000000, DateTimeOffset.UtcNow, "synthetic", true))
+        {
+            storage.AddSegment("remote-1", "remote", new NAudio.Wave.WaveFormat(8000, 16, 1));
+            storage.WritePacket("remote-1", new byte[160], new(0, 80, 80, 0, 1000000, 0, true)); storage.Checkpoint();
+        }
+        state = SessionState.Recording; host = new CaptureHostClient();
+        HandleHostEvent(new(1, "", "", "recording_incomplete"));
+        await startupLibraryWork;
+        Need(RecoveryBox.Items.Cast<RecordingDirectory>().Any(item => item.Path == crashed),
+            "A terminal Host event with no durable result left the library stale.");
+        SelectMeeting(crashed, loadSavedMix: false);
+        await InspectOrRecoverAsync(createCopy: true);
+        Need(RecoveryBox.Items.Cast<RecordingDirectory>().Any(item => Path.GetFileName(item.Path).StartsWith("recovered-")),
+            "The recovery copy was missing from the same open library.");
+        await host.DisposeAsync(); host = null;
         return new { Status = "PASS", SourceMode = "SYNTHETIC FILES / INJECTED PREFLIGHT", MissingFieldsStopBeforePreflight = true,
             AutomaticMixIsWaveOnly = true,
             FailedPreflightKeepsHistoryAndDraft = true, DuplicateStartBlocked = true, ExistingMeetingsReplayedMuted = played,
