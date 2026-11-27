@@ -99,7 +99,7 @@ public partial class MainWindow
         asrConfigurationDataRoot = dataRoot;
         meetingWhisperPromptDirty = false;
         transcriptionView!.StatusText.Text = "";
-        transcriptionView.ProgressPanel.Visibility = transcriptBusy &&
+        transcriptionView.ProgressPanel.Visibility = recognitionCancellation is not null &&
             string.Equals(recognitionMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase) && directory is not null
             ? Visibility.Visible : Visibility.Collapsed;
         try

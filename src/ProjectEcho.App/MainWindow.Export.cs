@@ -34,8 +34,8 @@ public partial class MainWindow
     private void UpdateExportControls()
     {
         bool idle = SessionRules.CanStart(state) && !WindowCloseRequested && !deletingMeeting;
-        ImportAudioButton.IsEnabled = idle && batchImportCancellation is null && DataRootAvailable && !exportBusy && !transcriptBusy && !recoveryBusy && pendingMixes.Count == 0;
-        DataRootButton.IsEnabled = idle && batchImportCancellation is null && !ScheduleLocked && !exportBusy && !transcriptBusy && pendingMixes.Count == 0 && !recoveryBusy && !refreshing;
+        ImportAudioButton.IsEnabled = idle && batchImportCancellation is null && DataRootAvailable && !exportBusy && !TextWorkActive && !recoveryBusy && pendingMixes.Count == 0;
+        DataRootButton.IsEnabled = idle && batchImportCancellation is null && !ScheduleLocked && !exportBusy && !TextWorkActive && pendingMixes.Count == 0 && !recoveryBusy && !refreshing;
         RetryMixButton.IsEnabled = idle && !exportBusy && selectedMeetingDirectory is not null;
         ExportButton.IsEnabled = !WindowCloseRequested && !deletingMeeting && !exportBusy && currentMix is not null;
         CancelExportButton.IsEnabled = !WindowCloseRequested && (exportBusy || savedMixCancellation is not null);
@@ -360,6 +360,7 @@ public partial class MainWindow
         CancelStartupLibraryRefresh();
         ClearSavedMixPlaybackRequest();
         transcriptCancellation?.Cancel();
+        recognitionCancellation?.Cancel();
         savedMixCancellation?.Cancel();
         pendingMixes.Clear();
         batchImportCancellation?.Cancel();

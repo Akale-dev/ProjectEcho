@@ -21,6 +21,9 @@ public partial class MainWindow
     private string? transcriptAutoLoadMeeting;
     private Task transcriptWork = Task.CompletedTask;
     private CancellationTokenSource? transcriptCancellation;
+    private CancellationTokenSource? recognitionCancellation;
+    private Task recognitionWork = Task.CompletedTask;
+    private bool TextWorkActive => transcriptBusy || recognitionCancellation is not null;
     private TranscriptRevision? visibleRevision;
     private TranscriptRow? visibleSegment;
     private readonly Dictionary<(string Directory, string Revision), TranscriptRevisionDraft> transcriptDrafts = new();
@@ -120,7 +123,7 @@ public partial class MainWindow
         {
             if (TryValidateWhisperConfiguration(requireAudio: true, out _)) StartTranscriptWork(RunWhisperAsync, "asr");
         };
-        view.CancelButton.Click += (_, _) => { transcriptCancellation?.Cancel(); view.StatusText.Text = UiText.T("正在取消并等待文字任务收尾…"); };
+        view.CancelButton.Click += (_, _) => { (recognitionCancellation ?? transcriptCancellation)?.Cancel(); view.StatusText.Text = UiText.T("正在取消并等待文字任务收尾…"); };
         AttachPlaybackPlayer(player);
         TrackValidationCorrection(view.ThreadsBox, () => ValidNumber(view.ThreadsBox.Text, 1, 64));
         TrackValidationCorrection(view.GpuDeviceBox, () => ValidNumber(view.GpuDeviceBox.Text, 0, 63));
@@ -283,19 +286,19 @@ public partial class MainWindow
         UpdateTranscriptDraftStatus();
         RefreshTranscriptTimingBounds();
         // Leave validation reachable: a missing meeting/mix gets an actionable field outline.
-        view.RunWhisperButton.IsEnabled = open && !transcriptBusy;
+        view.RunWhisperButton.IsEnabled = open && recognitionCancellation is null;
         view.AudioReadinessText.Visibility = currentMix is null ? Visibility.Visible : Visibility.Collapsed;
         view.AudioReadinessText.Text = UiText.T(selectedMeetingDirectory is { } loadingDirectory && IsLoadingSavedMix(loadingDirectory)
             ? "正在校验已有回放文件；不会重新生成混音。" : "请先生成完整混音。");
         if (selected) ClearValidationIssue(view.MeetingText);
         view.MeetingText.Visibility = !selected && HasValidationIssue(view.MeetingText) ? Visibility.Visible : Visibility.Collapsed;
         if (currentMix is not null) ClearValidationIssue(view.AudioReadinessText);
-        view.CancelButton.IsEnabled = open && transcriptBusy;
+        view.CancelButton.IsEnabled = open && TextWorkActive;
         view.ImportFileButton.IsEnabled = view.MappingFileButton.IsEnabled = view.ClearMappingButton.IsEnabled = open && !transcriptBusy;
-        view.SaveConfigurationButton.IsEnabled = view.WhisperExeButton.IsEnabled = view.WhisperModelButton.IsEnabled = open && !transcriptBusy;
+        view.SaveConfigurationButton.IsEnabled = view.WhisperExeButton.IsEnabled = view.WhisperModelButton.IsEnabled = open && !TextWorkActive;
         view.HardwareBox.IsEnabled = view.ThreadsBox.IsEnabled = view.GpuDeviceBox.IsEnabled =
-            view.LanguageBox.IsEnabled = view.ModelLicenseBox.IsEnabled = open && !transcriptBusy;
-        view.InitialPromptBox.IsEnabled = open && !transcriptBusy && selected && meetingWhisperSettingsReady;
+            view.LanguageBox.IsEnabled = view.ModelLicenseBox.IsEnabled = open && !TextWorkActive;
+        view.InitialPromptBox.IsEnabled = open && !TextWorkActive && selected && meetingWhisperSettingsReady;
     }
 
     private void PickTranscriptFile()
@@ -314,8 +317,11 @@ public partial class MainWindow
 
     private void StartTranscriptWork(Func<Task> operation, string? logCategory = null, string? logDirectory = null, bool reportReviewErrors = false)
     {
-        if (WindowCloseRequested || deletingMeeting || transcriptBusy || !DataRootAvailable) return;
-        transcriptWork = RunTranscriptWorkAsync(operation, logCategory, logDirectory ?? selectedMeetingDirectory, reportReviewErrors);
+        bool recognition = logCategory == "asr";
+        if (WindowCloseRequested || deletingMeeting || !DataRootAvailable || (recognition ? recognitionCancellation is not null : transcriptBusy)) return;
+        var work = RunTranscriptWorkAsync(operation, logCategory, logDirectory ?? selectedMeetingDirectory, reportReviewErrors);
+        if (recognition) recognitionWork = work;
+        else transcriptWork = work;
     }
 
     private void EnsureTranscriptVersions()
@@ -331,8 +337,10 @@ public partial class MainWindow
 
     private async Task RunTranscriptWorkAsync(Func<Task> operation, string? logCategory = null, string? logDirectory = null, bool reportReviewErrors = false)
     {
-        transcriptBusy = true;
-        using var cancellation = new CancellationTokenSource(); transcriptCancellation = cancellation;
+        bool recognition = logCategory == "asr";
+        using var cancellation = new CancellationTokenSource();
+        if (recognition) recognitionCancellation = cancellation;
+        else { transcriptBusy = true; transcriptCancellation = cancellation; }
         UpdateControls();
         if (logCategory is not null) LogMeeting(logDirectory, logCategory, "文字任务已开始。" + VersionLabel);
         try { await operation(); }
@@ -351,8 +359,8 @@ public partial class MainWindow
         }
         finally
         {
-            transcriptCancellation = null; transcriptBusy = false;
-            transcriptionView!.ProgressPanel.Visibility = Visibility.Collapsed;
+            if (recognition) { recognitionCancellation = null; transcriptionView!.ProgressPanel.Visibility = Visibility.Collapsed; }
+            else { transcriptCancellation = null; transcriptBusy = false; }
             UpdateControls(); EnsureTranscriptVersions();
         }
     }
@@ -798,8 +806,8 @@ public partial class MainWindow
     }
 
     private RecognitionProgressDisplay CreateRecognitionDisplay(string directory, CancellationToken token) =>
-        new(transcriptionView!, () => transcriptBusy && !token.IsCancellationRequested &&
-                transcriptCancellation?.Token == token && IsRecognitionMeeting(directory),
+        new(transcriptionView!, () => !token.IsCancellationRequested &&
+                recognitionCancellation?.Token == token && IsRecognitionMeeting(directory),
             () => string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase),
             value => { toolbarRecognitionProgress = value; UpdateRecognitionPill(); });
 
@@ -813,7 +821,7 @@ public partial class MainWindow
         pendingWhisperPrompts.Remove(meeting.Directory);
         var config = LocalTranscriptionConfiguration.FromWhisper(whisperConfig); var readiness = transcriber.Inspect(config);
         if (!readiness.Ready) throw new InvalidOperationException(UiText.T(readiness.Message));
-        var view = transcriptionView!; var token = transcriptCancellation!.Token;
+        var view = transcriptionView!; var token = recognitionCancellation!.Token;
         SetRecognitionMeeting(meeting.Directory);
         UpdateTranscriptionControls();
         string inputRoot = Path.Combine(meeting.Directory, "transcripts", "asr-inputs");
@@ -836,8 +844,13 @@ public partial class MainWindow
                 eventId: "legacy-asr-" + Path.GetFileName(result.AttemptDirectory));
             if (result.Revision is { } revision && selectedMeetingDirectory == meeting.Directory)
             {
-                await LoadTranscriptVersionsAsync(revision.RevisionId);
-                if (selectedMeetingDirectory == meeting.Directory && !WindowCloseRequested) view.WorkspaceTabs.SelectedIndex = 1;
+                if (transcriptBusy) await transcriptWork;
+                if (!transcriptBusy && selectedMeetingDirectory == meeting.Directory && !WindowCloseRequested)
+                {
+                    StartTranscriptWork(() => LoadTranscriptVersionsAsync(revision.RevisionId));
+                    await transcriptWork;
+                    if (selectedMeetingDirectory == meeting.Directory && !WindowCloseRequested) view.WorkspaceTabs.SelectedIndex = 1;
+                }
             }
             if (string.Equals(selectedMeetingDirectory, meeting.Directory, StringComparison.OrdinalIgnoreCase) && !WindowCloseRequested)
                 view.StatusText.Text = UiText.F($"{meeting.Id} · {result.Status} · {result.ElapsedMilliseconds / 1000d:F1} 秒\n{UiText.T(result.Message)}");

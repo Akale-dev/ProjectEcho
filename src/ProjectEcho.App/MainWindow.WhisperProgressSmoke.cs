@@ -24,7 +24,7 @@ public partial class MainWindow
         view.WorkspaceTabs.SelectedIndex = 0; NavigateTo(3);
         await transcriptWork.WaitAsync(token); await replayLoadWork.WaitAsync(token);
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
-        transcriptBusy = true; transcriptCancellation = attempt;
+        recognitionCancellation = attempt;
         var images = new List<string>();
         try
         {
@@ -51,7 +51,7 @@ public partial class MainWindow
         }
         finally
         {
-            SetRecognitionMeeting(null); transcriptCancellation = null; transcriptBusy = false;
+            SetRecognitionMeeting(null); recognitionCancellation = null;
             view.ProgressPanel.Visibility = Visibility.Collapsed; UpdateControls();
         }
     }
@@ -68,7 +68,7 @@ public partial class MainWindow
             throw new InvalidDataException("大模型进度测试需要已保存的可信本地配置及2线程。");
         if (!Path.GetFileName(config.ModelPath).Equals("ggml-large-v3.bin", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("本接口要求已有ggml-large-v3.bin；不会替换配置或下载模型。");
-        if (host is not null || microphoneEnabled || player.Source is not null || transcriptBusy || exportBusy)
+        if (host is not null || microphoneEnabled || player.Source is not null || TextWorkActive || exportBusy)
             throw new InvalidOperationException("大模型进度测试要求没有采集、播放或后台文件任务。");
         string source = Path.GetFullPath(audioPath);
         if (!Path.GetFileName(source).Equals("jfk.wav", StringComparison.OrdinalIgnoreCase) ||
@@ -120,14 +120,14 @@ public partial class MainWindow
         view.RecognitionProgressBar.ValueChanged += PercentageChanged;
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
-        using var registration = stop.Token.Register(() => Dispatcher.BeginInvoke(new Action(() => transcriptCancellation?.Cancel())));
+        using var registration = stop.Token.Register(() => Dispatcher.BeginInvoke(new Action(() => recognitionCancellation?.Cancel())));
         Task? ownedWork = null;
         try
         {
             Record("before_button"); sampler.Start();
-            var previous = transcriptWork;
+            var previous = recognitionWork;
             view.RunWhisperButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            ownedWork = transcriptWork;
+            ownedWork = recognitionWork;
             if (ReferenceEquals(previous, ownedWork)) throw new InvalidDataException("本地识别按钮没有启动新的文字任务。");
             Record("button_invoked");
             await ownedWork.WaitAsync(stop.Token);
@@ -142,7 +142,7 @@ public partial class MainWindow
             {
                 if (stop.IsCancellationRequested)
                 {
-                    transcriptCancellation?.Cancel();
+                    recognitionCancellation?.Cancel();
                     if (ownedWork is not null) await ownedWork.WaitAsync(TimeSpan.FromSeconds(30));
                 }
             }
@@ -198,7 +198,7 @@ public partial class MainWindow
         var modelAfter = new FileInfo(config.ModelPath);
         bool modelMetadataUnchanged = modelAfter.Length == modelBytes && modelAfter.LastWriteTimeUtc == modelWriteUtc;
         bool configUnchanged = CloseFixtureHash(configPath) == configHash && CloseFixtureHash(config.ExecutablePath) == executableHash;
-        bool cleanup = !transcriptBusy && !view.CancelButton.IsEnabled && view.ProgressPanel.Visibility == Visibility.Collapsed &&
+        bool cleanup = !TextWorkActive && !view.CancelButton.IsEnabled && view.ProgressPanel.Visibility == Visibility.Collapsed &&
             view.RecognitionActivityBar.Visibility == Visibility.Collapsed && host is null && !microphoneEnabled && player.Source is null &&
             !captureObserved && !microphoneObserved && !playbackObserved;
         var stageTransitions = observations.Where((value, index) => index == 0 || value.Stage != observations[index - 1].Stage)
@@ -251,12 +251,12 @@ public partial class MainWindow
             string stage = text == UiText.T("正在准备识别音频…") ? "Preparing"
                 : text == UiText.T("正在校验本地文件…") ? "Validating"
                 : text == UiText.T("正在加载模型并准备识别…") ? "LoadingModel"
-                : text == UiText.T("识别运算已结束，正在校验并保存文字…") ? "Saving" : transcriptBusy ? "Recognizing" : "Idle";
+                : text == UiText.T("识别运算已结束，正在校验并保存文字…") ? "Saving" : TextWorkActive ? "Recognizing" : "Idle";
             var item = new LargeWhisperUiObservation(observations.Count, DateTimeOffset.UtcNow, watch.Elapsed.TotalMilliseconds, reason,
                 stage, text, view.ProgressElapsedText.Text, view.RecognitionProgressBar.IsIndeterminate, view.RecognitionProgressBar.Value,
-                view.RecognitionActivityBar.Visibility == Visibility.Visible, view.ProgressPanel.Visibility == Visibility.Visible, transcriptBusy);
+                view.RecognitionActivityBar.Visibility == Visibility.Visible, view.ProgressPanel.Visibility == Visibility.Visible, TextWorkActive);
             observations.Add(item); writer.WriteLine(JsonSerializer.Serialize(item));
-            if (reason == "tick" && transcriptBusy && view.ProgressPanel.IsVisible &&
+            if (reason == "tick" && TextWorkActive && view.ProgressPanel.IsVisible &&
                 (stage == "LoadingModel" || stage == "Recognizing" && !item.Indeterminate && item.Value > 0) &&
                 imagedStages.Add(stage))
                 SaveLayoutImage(evidence, "progress-" + stage + ".png", 1, progressImages);

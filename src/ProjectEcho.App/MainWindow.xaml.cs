@@ -1012,7 +1012,7 @@ public partial class MainWindow : Window
             FlushMeetingWhisperPrompt();
             player.Close();
             await backgroundWork;
-            await transcriptWork;
+            await Task.WhenAll(transcriptWork, recognitionWork);
             await savedMixWork;
             await replayLoadWork;
             // Recovery has no destructive cancellation API; let its current copy

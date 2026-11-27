@@ -583,7 +583,7 @@ public partial class MainWindow
             var previousFilter = RecoveryBox.Items.Filter;
             using (var attempt = new CancellationTokenSource())
             {
-                transcriptCancellation = attempt; transcriptBusy = true;
+                recognitionCancellation = attempt;
                 try
                 {
                     SetRecognitionMeeting(directory); NavigateTo(4);
@@ -614,7 +614,7 @@ public partial class MainWindow
                 }
                 finally
                 {
-                    SetRecognitionMeeting(null); transcriptBusy = false; transcriptCancellation = null;
+                    SetRecognitionMeeting(null); recognitionCancellation = null;
                     RecoveryBox.Items.Filter = previousFilter; view.ProgressPanel.Visibility = Visibility.Collapsed; UpdateControls();
                 }
                 Need(!RecognitionPill.IsVisible, "Finished attempt left a toolbar capsule.");

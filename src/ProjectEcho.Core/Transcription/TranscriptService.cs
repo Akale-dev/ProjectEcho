@@ -5,6 +5,7 @@ namespace ProjectEcho.Core.Transcription;
 /// <summary>Local, immutable transcript revisions. This service has no capture, playback or network dependencies.</summary>
 public static class TranscriptService
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> PublicationLocks = new(StringComparer.OrdinalIgnoreCase);
     public static TranscriptRevision Import(TranscriptImportRequest request, CancellationToken cancellationToken = default)
         => ImportCore(request, null, cancellationToken);
 
@@ -187,6 +188,16 @@ public static class TranscriptService
     }
 
     private static void Save(string meeting, string kind, TranscriptRevision revision, byte[]? original,
+        string? extension, byte[]? mapping, CancellationToken token)
+    {
+        lock (PublicationLocks.GetOrAdd(meeting, _ => new object()))
+        {
+            token.ThrowIfCancellationRequested();
+            PublishRevision(meeting, kind, revision, original, extension, mapping, token);
+        }
+    }
+
+    private static void PublishRevision(string meeting, string kind, TranscriptRevision revision, byte[]? original,
         string? extension, byte[]? mapping, CancellationToken token)
     {
         string root = TranscriptFiles.Inside(meeting, "transcripts/" + kind); Directory.CreateDirectory(root);

@@ -82,7 +82,7 @@ public partial class MainWindow
             "The failed ASR attempt retained its temporary 16 kHz input.");
         Need(MeetingWhisperSettingsStore.LoadExisting(first, AppContext.BaseDirectory)?.Configuration?.Threads == 5, "Failed recognition lost last-used configuration.");
         view.ThreadsBox.Text = "7"; view.InitialPromptBox.Text = "A cancelled prompt";
-        await RunBoundedTranscriptAsync(async () => { transcriptCancellation!.Cancel(); await RunWhisperAsync(); });
+        await RunBoundedTranscriptAsync(async () => { recognitionCancellation!.Cancel(); await RunWhisperAsync(); });
         Stage("cancelled_preparation_saved");
         SelectMeeting(second, loadSavedMix: false); SelectMeeting(first, loadSavedMix: false);
         Need(CurrentWhisperConfiguration().Threads == 7 && view.InitialPromptBox.Text == "A cancelled prompt", "Cancelled preparation did not retain selected options.");
@@ -90,7 +90,17 @@ public partial class MainWindow
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task background = RunTranscriptWorkAsync(async () => { await gate.Task; throw new InvalidDataException("A late synthetic failure"); }, "asr", first);
         SelectMeeting(second, loadSavedMix: false); view.StatusText.Text = "B status remains current";
-        gate.SetResult(); await background;
+        bool shortOperation = false;
+        try
+        {
+            StartTranscriptWork(async () => { await LoadTranscriptVersionsAsync(); shortOperation = true; });
+            Need(view.RefreshButton.IsEnabled || !transcriptWork.IsCompleted, "A long ASR blocked the short-operation slot.");
+            await transcriptWork.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Need(shortOperation && !background.IsCompleted, "Another meeting could not load its revisions during ASR.");
+            view.StatusText.Text = "B status remains current";
+        }
+        finally { gate.TrySetResult(); }
+        await background;
         Stage("late_failure_isolated");
         Need(view.StatusText.Text == "B status remains current" && view.InitialPromptBox.Text == "B private prompt", "A late error contaminated selected B.");
         string next = Path.Combine(RecordingsRoot, "new"); WriteCloseFixture(next); PrepareNewMeetingWhisperDefaults()(next);
@@ -149,13 +159,13 @@ public partial class MainWindow
             limit.CancelAfter(TimeSpan.FromSeconds(20));
             using var registration = limit.Token.Register(() =>
             {
-                if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(new Action(() => transcriptCancellation?.Cancel()));
+                if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(new Action(() => recognitionCancellation?.Cancel()));
             });
             Task work = RunTranscriptWorkAsync(operation, "asr", first);
             try { await work.WaitAsync(limit.Token); }
             catch (OperationCanceledException)
             {
-                transcriptCancellation?.Cancel();
+                recognitionCancellation?.Cancel();
                 // Await controlled child cleanup, with a separate bounded grace period.
                 await work.WaitAsync(TimeSpan.FromSeconds(15));
                 throw;

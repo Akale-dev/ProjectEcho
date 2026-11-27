@@ -24,7 +24,7 @@ public partial class MainWindow
     private Func<string, bool>? deletionConfirmationOverride;
     private bool LibraryFilterActive => libraryQuery != new MeetingLibraryQuery();
     private bool CanDeleteMeeting => SessionRules.CanStart(state) && !WindowCloseRequested && !recoveryBusy &&
-        !exportBusy && !transcriptBusy && pendingMixes.Count == 0;
+        !exportBusy && !TextWorkActive && pendingMixes.Count == 0;
     // Browsing saved meetings is independent of the ordinary CaptureHost session.
     // A short M0 trial owns the single preview slot until its result has settled.
     private bool CanNavigateMeetings => !WindowCloseRequested && !deletingMeeting && !recoveryBusy &&

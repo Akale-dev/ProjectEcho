@@ -22,7 +22,7 @@ public partial class MainWindow
         var configuration = CurrentWhisperConfiguration();
         var readiness = WhisperTranscriber.Inspect(configuration);
         if (!readiness.Ready) throw new InvalidDataException("真实 UI 识别需要先加载已配置的 CLI/model：" + readiness.Message);
-        if (host is not null || microphoneEnabled || player.Source is not null || transcriptBusy || exportBusy)
+        if (host is not null || microphoneEnabled || player.Source is not null || TextWorkActive || exportBusy)
             throw new InvalidOperationException("真实 UI 识别测试要求没有采集、播放或正在运行的文件任务。");
         if (!File.Exists(configurationPath)) throw new InvalidDataException("未找到启动时应加载的持久配置文件。");
         string configurationHash = CloseFixtureHash(configurationPath);
@@ -49,7 +49,7 @@ public partial class MainWindow
         if (!view.RunWhisperButton.IsEnabled || currentMix?.WavePath != imported.Mix.WavePath)
             throw new InvalidDataException("UI 导入后本地识别按钮或当前完整混音未就绪。");
 
-        using var registration = token.Register(() => Dispatcher.BeginInvoke(new Action(() => transcriptCancellation?.Cancel())));
+        using var registration = token.Register(() => Dispatcher.BeginInvoke(new Action(() => recognitionCancellation?.Cancel())));
         var elapsed = Stopwatch.StartNew();
         var displayedPercentages = new List<int>();
         void ProgressChanged(object sender, RoutedPropertyChangedEventArgs<double> args)
@@ -57,21 +57,21 @@ public partial class MainWindow
             if (!view.RecognitionProgressBar.IsIndeterminate) displayedPercentages.Add((int)args.NewValue);
         }
         view.RecognitionProgressBar.ValueChanged += ProgressChanged;
-        var previousWork = transcriptWork;
+        var previousWork = recognitionWork;
         view.RunWhisperButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (ReferenceEquals(previousWork, transcriptWork)) throw new InvalidDataException("本地识别按钮没有进入文字任务。");
+        if (ReferenceEquals(previousWork, recognitionWork)) throw new InvalidDataException("本地识别按钮没有进入文字任务。");
         if (recognitionMeetingDirectory != imported.MeetingDirectory ||
             !RecoveryBox.Items.Cast<RecordingDirectory>().Any(row => row.Path == imported.MeetingDirectory && row.IsRecognizing))
             throw new InvalidDataException("实际识别任务没有标记正确的侧边栏会议。");
-        Stage("run_whisper_button_invoked", new { Busy = transcriptBusy, CancelEnabled = view.CancelButton.IsEnabled });
-        try { await transcriptWork.WaitAsync(token); }
+        Stage("run_whisper_button_invoked", new { Busy = TextWorkActive, CancelEnabled = view.CancelButton.IsEnabled });
+        try { await recognitionWork.WaitAsync(token); }
         finally
         {
             view.RecognitionProgressBar.ValueChanged -= ProgressChanged;
             if (token.IsCancellationRequested)
             {
-                transcriptCancellation?.Cancel();
-                await transcriptWork.WaitAsync(TimeSpan.FromSeconds(15));
+                recognitionCancellation?.Cancel();
+                await recognitionWork.WaitAsync(TimeSpan.FromSeconds(15));
             }
         }
         elapsed.Stop(); token.ThrowIfCancellationRequested();
@@ -89,7 +89,7 @@ public partial class MainWindow
         if (!recognizedText.Contains("ask not what your country can do for you", StringComparison.Ordinal) ||
             !recognizedText.Contains("what you can do for your country", StringComparison.Ordinal))
             throw new InvalidDataException("UI 真实识别未包含 JFK 样本的基本短语。");
-        if (!view.ExportSubtitlesButton.IsEnabled || !view.RunWhisperButton.IsEnabled || view.CancelButton.IsEnabled || transcriptBusy ||
+        if (!view.ExportSubtitlesButton.IsEnabled || !view.RunWhisperButton.IsEnabled || view.CancelButton.IsEnabled || TextWorkActive ||
             recognitionMeetingDirectory is not null || RecoveryBox.Items.Cast<RecordingDirectory>().Any(row => row.IsRecognizing))
             throw new InvalidDataException("UI 真实识别结束后按钮状态没有恢复。");
         string attemptPath = Directory.EnumerateFiles(Path.Combine(imported.MeetingDirectory, "transcripts", "asr"),

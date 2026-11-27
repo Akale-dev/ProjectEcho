@@ -111,7 +111,7 @@ public partial class MainWindow
     private async Task<ImportedAudioMeeting> ImportAudioFileAsync(string sourcePath, CancellationToken token = default)
     {
         EnsureDataRootAvailable();
-        if (!SessionRules.CanStart(state) || WindowCloseRequested || exportBusy || transcriptBusy || recoveryBusy)
+        if (!SessionRules.CanStart(state) || WindowCloseRequested || exportBusy || TextWorkActive || recoveryBusy)
             throw new InvalidOperationException(UiText.T("请等待当前录音保存或文件任务结束后再导入。"));
         exportBusy = true;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
