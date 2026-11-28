@@ -199,12 +199,13 @@ internal static class M1FailureProbes
         catch { observer.Dispose(); throw; }
     }
 
-    private static WatermarkReport CheckWatermarks(string directory, M1RecoveryResult recovery)
+    internal static WatermarkReport CheckWatermarks(string directory, M1RecoveryResult recovery)
     {
         var errors = new List<string>();
         var expected = new Dictionary<string, (long Frames, long Bytes, long Offset)>();
         long uncommittedPacketFrames = 0;
         bool truncatedJournalTail = false;
+        bool incremental = false;
         foreach (string line in File.ReadLines(recovery.Capture.IndexPath))
         {
             JsonDocument document;
@@ -214,11 +215,16 @@ internal static class M1FailureProbes
             {
                 var envelope = document.RootElement; var data = envelope.GetProperty("data");
                 long sequence = envelope.GetProperty("sequence").GetInt64();
-                if (sequence == recovery.LastCheckpointSequence)
+                string? type = data.GetProperty("type").GetString();
+                if (type == "session") incremental = data.GetProperty("storageVersion").GetString() == "m1-recording-2";
+                if (type == "checkpoint" && sequence <= recovery.LastCheckpointSequence)
+                {
+                    if (!incremental) expected.Clear();
                     foreach (var chunk in data.GetProperty("chunks").EnumerateArray())
-                        expected.Add(chunk.GetProperty("path").GetString()!, (chunk.GetProperty("committedFrameCount").GetInt64(),
-                            chunk.GetProperty("committedPcmBytes").GetInt64(), chunk.GetProperty("dataOffsetBytes").GetInt64()));
-                if (sequence > recovery.LastCheckpointSequence && data.GetProperty("type").GetString() == "packet")
+                        expected[chunk.GetProperty("path").GetString()!] = (chunk.GetProperty("committedFrameCount").GetInt64(),
+                            chunk.GetProperty("committedPcmBytes").GetInt64(), chunk.GetProperty("dataOffsetBytes").GetInt64());
+                }
+                if (sequence > recovery.LastCheckpointSequence && type == "packet")
                     uncommittedPacketFrames += data.GetProperty("frameCount").GetInt32();
             }
         }
@@ -242,7 +248,7 @@ internal static class M1FailureProbes
     }
 
     private static string Hash(string file) { using var stream = File.OpenRead(file); return Convert.ToHexString(SHA256.HashData(stream)); }
-    private sealed record WatermarkReport(bool Pass, long LastCheckpointSequence, long ConfirmedFrames,
+    internal sealed record WatermarkReport(bool Pass, long LastCheckpointSequence, long ConfirmedFrames,
         long ObservedUncommittedIndexedFrames, long ObservedUncommittedPhysicalBytes, bool TruncatedJournalTail,
         string Policy, IReadOnlyList<string> Errors);
 }

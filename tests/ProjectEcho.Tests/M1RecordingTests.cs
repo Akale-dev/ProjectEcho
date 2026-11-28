@@ -87,6 +87,97 @@ internal static class M1RecordingTests
         finally { Await(session.DisposeAsync().AsTask()); }
     }
 
+    internal static void FullWriterQueue(string directory)
+    {
+        var clock = new TestClock(); var factory = new FakeFactory();
+        var session = new RecordingSession(factory, clock.Read, _ => 1L << 40);
+        using var blocked = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
+        try
+        {
+            var options = Options(directory);
+            Await(session.StartAsync(options with { MaximumSeconds = 600, Selection = options.Selection with { MicrophoneEnabled = true } }));
+            var write = typeof(RecordingSession).GetNestedType("Write", System.Reflection.BindingFlags.NonPublic)!;
+            Action<M1Storage> stall = _ => { blocked.Set(); if (!release.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException(); };
+            const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(RecordingSession).GetMethod("Enqueue", fields)!.Invoke(session, [Activator.CreateInstance(write, stall, null)]);
+            Require(blocked.Wait(Timeout), "Writer did not stall.");
+            var remote = factory.Source("remote", 0); var mic = factory.Source("mic", 0);
+            var byteCounter = typeof(RecordingSession).GetField("queuedBytes", fields)!;
+            long Queued() => (long)byteCounter.GetValue(session)!;
+            for (int i = 0; i < 171; i++)
+            {
+                ulong time = Epoch + (ulong)i * 10000000;
+                clock.Set(time + 10000000);
+                remote.Push(Block(time, (ulong)i * 48000, 48000, 0, silent: true));
+                mic.Push(Block(time, (ulong)i * 48000, 48000, 0, silent: true));
+                Wait(() => Queued() > 31L * 1024 * 1024 || (remote.Emitted > i && mic.Emitted > i), "Budget fixture stalled too early.");
+            }
+            Require(Queued() is > 31L * 1024 * 1024 and <= 32L * 1024 * 1024, "Writer escaped its byte budget.");
+            var ack = session.ControlAsync("disk-mic-off", "mic_off").WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
+            Require(!ack.MicrophoneEnabled && !ack.Paused && mic.DisposeCalls == 1, "Full writer queue blocked the microphone boundary.");
+            release.Set();
+            Require(!Await(session.StopAsync()).StorageComplete, "Unconfirmed native tail was promoted to complete.");
+        }
+        finally { release.Set(); Await(session.DisposeAsync().AsTask()); }
+    }
+
+    internal static void PersistentInvalidClock(string directory)
+    {
+        var clock = new TestClock(); var factory = new FakeFactory();
+        var session = new RecordingSession(factory, clock.Read, _ => 1L << 40);
+        try
+        {
+            var options = Options(directory);
+            Await(session.StartAsync(options with { Selection = options.Selection with { MicrophoneEnabled = true } }));
+            var remote = factory.Source("remote", 0); var mic = factory.Source("mic", 0);
+            clock.Set(Epoch + 10000000);
+            for (int i = 0; i < 64; i++)
+                remote.Push(Block(Epoch, (ulong)i * 480, 480, 10) with { TimestampValid = false, Flags = 4 });
+            Wait(() => remote.DisposeCalls > 0, "Repeated invalid clock never faulted the source.");
+            mic.Push(Block(Epoch, 0, 480, 20));
+            Wait(() => mic.Emitted == 1, "The healthy source also stopped.");
+            var saved = Await(session.StopAsync());
+            Require(!saved.StorageComplete && remote.Emitted == 32 && ReadSource(directory, "mic").Length == 480,
+                "Clock fault lost the healthy track or admitted ambiguous frames.");
+        }
+        finally { Await(session.DisposeAsync().AsTask()); }
+    }
+
+    internal static void ClockGapAfterResume(string directory)
+    {
+        var clock = new TestClock(); var factory = new FakeFactory();
+        var session = new RecordingSession(factory, clock.Read, _ => 1L << 40);
+        FakeSource? mic = null;
+        try
+        {
+            Await(session.StartAsync(Options(directory)));
+            var first = factory.Source("remote", 0);
+            clock.Set(Epoch + 100000);
+            first.Push(Block(Epoch, 0, 480, 10));
+            Wait(() => first.Emitted == 1, "First valid packet was not read.");
+            Await(session.ControlAsync("pause", "pause"));
+            clock.Set(Epoch + 500000);
+            Await(session.ControlAsync("resume", "resume"));
+            Await(session.ControlAsync("mic", "mic_on", FixedMic));
+            mic = factory.Source("mic", 0);
+            clock.Set(Epoch + 900000);
+            mic.Push(Block(Epoch + 500000, 0, 480, 10) with { TimestampValid = false, Flags = 4 });
+            mic.Push(Block(Epoch + 600000, 480, 480, 20));
+            Wait(() => mic.Emitted == 2, "Late microphone did not resume after an ambiguous packet.");
+            mic.BlockStop = true;
+            var stop = session.StopAsync();
+            Require(mic.StopEntered.Wait(Timeout), "Stop did not reach the selected source.");
+            mic.Push(Block(Epoch + 700000, 960, 480, 30) with { TimestampValid = false, Flags = 4 });
+            mic.AllowStop.Set();
+            var saved = Await(stop);
+            var disk = M1Recovery.Read(directory);
+            Require(!saved.StorageComplete && disk.Issues.Count == 0 && ReadSource(directory, "mic").SequenceEqual(Samples(480, 20)) &&
+                disk.Capture.Tracks.Where(t => t.SourceId == "mic" && t.FrameCount > 0).All(t => t.ExcludedPause100ns == 400000),
+                "An invalid late-microphone/tail packet survived, or the pause clock changed.");
+        }
+        finally { mic?.AllowStop.Set(); Await(session.DisposeAsync().AsTask()); }
+    }
+
     internal static void TimestampGap(string output)
     {
         foreach (string fault in new[] { "flag", "backwards", "before-start" })

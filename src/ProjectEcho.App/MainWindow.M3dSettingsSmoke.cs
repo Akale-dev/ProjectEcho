@@ -35,15 +35,26 @@ public partial class MainWindow
             alreadyHandled = e.Handled; e.Handled = true;
         }
         Application.Current.DispatcherUnhandledException += LastResort;
+        var expectedDispatcherError = new InvalidDataException("synthetic UI failure");
+        ((App)Application.Current).ExpectedSmokeDispatcherError = expectedDispatcherError;
         try
         {
             // Legacy BeginInvoke dispatches this exception through WPF's application event.
-            _ = Dispatcher.BeginInvoke(new Action(() => throw new InvalidDataException("synthetic UI failure")));
+            _ = Dispatcher.BeginInvoke(new Action(() => throw expectedDispatcherError));
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle, token);
             Need(alreadyHandled && File.Exists(Path.Combine(dataRoot, "diagnostics", "ui-errors.log")),
                 "The application did not handle and record the dispatcher exception.");
         }
-        finally { Application.Current.DispatcherUnhandledException -= LastResort; }
+        finally
+        {
+            ((App)Application.Current).ExpectedSmokeDispatcherError = null;
+            Application.Current.DispatcherUnhandledException -= LastResort;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--unexpected-dispatcher-probe"))
+        {
+            _ = Dispatcher.BeginInvoke(new Action(() => throw new InvalidOperationException("synthetic unexpected dispatcher failure")));
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle, token);
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(WhisperConfigurationPath)!);
         File.WriteAllText(WhisperConfigurationPath, JsonSerializer.Serialize(new
         { ExecutablePath = exe, ModelPath = model, Threads = 7, Language = "en", ExpectedModelSha256 = "removed-check", ModelLicenseAcknowledged = true }));

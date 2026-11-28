@@ -44,6 +44,9 @@ public partial class MainWindow
             if (!stopObserved || ending.Cancel) throw new InvalidDataException("Session ending did not request Stop and wait for the saved event.");
         }
         finally { simulatedSave.Abort(); state = SessionState.Idle; stopRequested = false; UpdateControls(); }
+        state = SessionState.StoppedWithError;
+        if (!SaveForSessionEnding()) throw new InvalidDataException("An already stopped failed start vetoed session ending.");
+        state = SessionState.Idle;
         string source = Path.Combine(RecordingsRoot, "synthetic-source");
         var encoder = new CloseGateEncoder();
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

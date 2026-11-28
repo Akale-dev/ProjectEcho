@@ -314,16 +314,15 @@
                     </Border>
                   </Grid>
 
-                  <StackPanel x:Name="SchedulePanel" Grid.Row="2" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock Text="{DynamicResource Loc760506491EEF1467}" Style="{StaticResource FieldLabel}"/>
-                    <StackPanel Orientation="Horizontal">
-                      <ListBox x:Name="ScheduleDateBox" Style="{StaticResource Segmented}" SelectedIndex="1">
-                        <ListBoxItem x:Name="ScheduleTodayItem" Content="{DynamicResource LocD5F5A7A010731FEB}" MinHeight="28" Padding="14,0"/><ListBoxItem x:Name="ScheduleTomorrowItem" Content="{DynamicResource LocB1D841B978FB524C}" MinHeight="28" Padding="14,0"/><ListBoxItem Content="{DynamicResource Loc50DB87099343EDE9}" MinHeight="28" Padding="14,0"/>
-                      </ListBox>
-                      <TextBox x:Name="ScheduleDateText" Width="120" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="{DynamicResource Loc760506491EEF1467}"/>
-                    </StackPanel>
-                    <TextBlock Text="{DynamicResource Loc6A9906C79F26C0BA}" Style="{StaticResource FieldLabel}" Margin="0,16,0,5"/>
-                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                  <!-- Scheduled start. The choices sit at the top, right under the mode switch; the time they add up to
+                       is read back just above the button that sets the reservation. Only today or tomorrow can be chosen. -->
+                  <DockPanel x:Name="SchedulePanel" Grid.Row="2" LastChildFill="False" Margin="0,4,0,0" Visibility="Collapsed">
+                    <StackPanel x:Name="ScheduleChoicesPanel" DockPanel.Dock="Top">
+                    <TextBlock Text="{DynamicResource Loc6A9906C79F26C0BA}" Style="{StaticResource FieldLabel}"/>
+                    <ListBox x:Name="ScheduleDateBox" Style="{StaticResource Segmented}" SelectedIndex="1" AutomationProperties.Name="{DynamicResource Loc760506491EEF1467}">
+                      <ListBoxItem x:Name="ScheduleTodayItem" Content="{DynamicResource LocD5F5A7A010731FEB}" MinHeight="28" Padding="18,0"/><ListBoxItem x:Name="ScheduleTomorrowItem" Content="{DynamicResource LocB1D841B978FB524C}" MinHeight="28" Padding="18,0"/>
+                    </ListBox>
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,12,0,0">
                       <StackPanel Orientation="Horizontal">
                       <TextBox x:Name="ScheduleHourBox" Text="09" Width="88" Height="68" Padding="0" MaxLength="2" TextAlignment="Center" VerticalContentAlignment="Center" FontFamily="{DynamicResource NumberFontFamily}" FontSize="44" FontWeight="Light" local:Ui.Radius="12"/>
                       <TextBlock Text=":" FontFamily="{DynamicResource NumberFontFamily}" FontSize="40" FontWeight="Light" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" Margin="8,-6,8,0"/>
@@ -334,14 +333,7 @@
                       </UniformGrid>
                       </StackPanel>
                     </Viewbox>
-                    <Border Style="{StaticResource Well}" Height="42" Padding="14,0" Margin="0,16,0,0">
-                      <StackPanel Orientation="Horizontal">
-                        <Path Data="{StaticResource IconClock}" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="ScheduleSummaryText" FontSize="14" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="ScheduleRelativeText" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                      </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Group}" Margin="0,16,0,0">
+                    <Border Style="{StaticResource Group}" Margin="0,18,0,0">
                       <StackPanel>
                         <Border Style="{StaticResource Row}">
                           <DockPanel><TextBlock Text="{DynamicResource Loc76B23A4D5F3B16C8}" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -351,7 +343,15 @@
                         <Border Style="{StaticResource LastRow}"><CheckBox x:Name="ScheduleKeepAwakeBox" Style="{StaticResource Switch}" Content="{DynamicResource Loc9C9D76625E5C8A9E}" IsChecked="True"/></Border>
                       </StackPanel>
                     </Border>
-                  </StackPanel>
+                    </StackPanel>
+                    <Border x:Name="ScheduleSummaryPanel" DockPanel.Dock="Bottom" Style="{StaticResource Well}" Height="42" Padding="14,0" Margin="0,16,0,14">
+                      <DockPanel LastChildFill="True">
+                        <Path DockPanel.Dock="Left" Data="{StaticResource IconClock}" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="ScheduleRelativeText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        <TextBlock x:Name="ScheduleSummaryText" FontSize="14" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                  </DockPanel>
                   <StackPanel x:Name="ScheduleArmedPanel" Grid.Row="2" VerticalAlignment="Center" Visibility="Collapsed">
                     <TextBlock x:Name="ScheduleCountdownLabel" Text="{DynamicResource Loc9FF97AB34159F42C}" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
                     <Viewbox HorizontalAlignment="Center" StretchDirection="DownOnly" Height="124">

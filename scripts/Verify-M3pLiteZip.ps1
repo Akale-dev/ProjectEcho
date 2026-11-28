@@ -1,7 +1,10 @@
-param([Parameter(Mandatory)][string]$Bundle,[string]$ExtractDirectory='H:\AI\ProjectEcho\artifacts\M3P最终中文验包')
+param([Parameter(Mandatory)][string]$Bundle,[string]$ExtractDirectory='H:\AI\ProjectEcho\artifacts\M3P最终中文验包',
+    [string]$EvidenceDirectory='H:\AI\ProjectEcho\lite\.local\M3P')
 $ErrorActionPreference = 'Stop'
 $root = 'H:\AI\ProjectEcho'
-$evidence = Join-Path $root 'lite/.local/M3P'
+$evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
+if (!$evidence.StartsWith((Join-Path $root 'lite/.local')+'\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Use a project-local evidence directory.' }
+[void][IO.Directory]::CreateDirectory($evidence)
 $archivePath = $Bundle + '.zip'
 $destination = [IO.Path]::GetFullPath($ExtractDirectory)
 if (-not $destination.StartsWith((Join-Path $root 'artifacts')+'\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Extraction must stay inside project artifacts.' }
@@ -10,6 +13,8 @@ $manifestBytes = [IO.File]::ReadAllBytes((Join-Path $Bundle 'release-manifest.js
 $manifest = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
 $metadata = Get-Content -LiteralPath ($Bundle + '.package.json') -Raw | ConvertFrom-Json
 if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $metadata.archiveSha256) { throw 'ZIP hash mismatch.' }
+$checksumLine = [IO.File]::ReadAllText($archivePath + '.sha256').TrimEnd()
+if ($checksumLine -cne ($metadata.archiveSha256 + '  ' + [IO.Path]::GetFileName($archivePath))) { throw 'External SHA-256 file mismatch.' }
 $inventory = @{}
 foreach ($entry in $manifest.files) { $inventory[$entry.path.Replace('\','/')] = $entry }
 $prefix = [IO.Path]::GetFileName($Bundle) + '/'

@@ -40,7 +40,7 @@ internal sealed class CaptureHostClient : IAsyncDisposable
         info.ArgumentList.Add(sessionId);
         var localRuntime = Path.Combine(projectRoot, ".tools", "dotnet");
         if (File.Exists(Path.Combine(localRuntime, "dotnet.exe"))) info.Environment["DOTNET_ROOT"] = localRuntime;
-        process = Process.Start(info) ?? throw new InvalidOperationException("CaptureHost 无法启动。");
+        process = ProjectEcho.Core.LocalProcessStart.Start(info);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         await pipe.WaitForConnectionAsync(timeout.Token);
@@ -62,7 +62,7 @@ internal sealed class CaptureHostClient : IAsyncDisposable
     private async Task SendAsync(string command, CaptureOptions? options = null, RecordingOptions? recording = null,
         string? deviceId = null, Func<bool>? isCancelled = null, string? requestId = null, RecordingAutoStopOptions? automatic = null)
     {
-        await sendGate.WaitAsync(lifetime.Token);
+        await sendGate.WaitAsync(lifetime.Token).ConfigureAwait(false);
         try
         {
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException("启动已取消，没有发送采集命令。");

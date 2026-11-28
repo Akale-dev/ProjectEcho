@@ -1,4 +1,6 @@
-当前交付：[M3O Lite 完整便携 ZIP](../artifacts/ProjectEcho-win-x64-20261006-M3O-Lite-Final.zip)，[修正与验证](docs/93_M3O_PLAYBACK_BUTTON_POLISH.md)。M3K–M3O 已按用户明确请求同步为 M5E Pro，保留 M5Dfix Qwen 修复。下方为历史说明。
+**M3.1 Lite（2026-11-28）**　Windows x64 便携版可从 [GitHub Release](https://github.com/Akale-dev/ProjectEcho/releases/tag/m3.1-lite-20261128) 下载。解压到新目录后打开 `ProjectEcho.exe`。新旧版本并用时请使用独立会议库。[发行说明和兼容性](docs/104_M3.1_LITE_RELEASE.md)
+
+历史交付：[M3O Lite 完整便携 ZIP](../artifacts/ProjectEcho-win-x64-20261006-M3O-Lite-Final.zip)，[修正与验证](docs/93_M3O_PLAYBACK_BUTTON_POLISH.md)。M3K–M3O 已按用户明确请求同步为 M5E Pro，保留 M5Dfix Qwen 修复。下方为历史说明。
 
 # ProjectEcho｜项目会议记录器
 

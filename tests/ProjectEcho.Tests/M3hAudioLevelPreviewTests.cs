@@ -19,6 +19,7 @@ internal static class M3hAudioLevelPreviewTests
         run("T08-M3H slow explicitly enabled mic preview cancels before acquiring capture service or starting", CancelSlowMicrophone);
         run("T08-M3H mic preview acknowledges actual Start, clears transient PCM, and awaits real Stop release", MicrophoneBoundary);
         run("T08-M3H bad microphone preview samples are wiped and fail closed before reporting inactive", MicrophoneFailure);
+        run("T08 preview retries a transient Stop on both original owner threads without reading again", RetryMicrophoneRelease);
         run("T01/T05-M3H shared-process and unknown-success session meters cannot claim selected tree scope", SessionProcessScope);
         run("T08-M3H cancellation while outer reader factory is blocked prevents late microphone preparation", CancelHeldReaderFactory);
         run("T08-M3H cancellation while microphone capture service completion is blocked prevents late Start", CancelHeldCompletion);
@@ -189,6 +190,24 @@ internal static class M3hAudioLevelPreviewTests
             Need(!ProcessSessionMeters.HasSingleProcess(status), "Ambiguous or failed process scope was treated as a single owner.");
     }
 
+    private static void RetryMicrophoneRelease()
+    {
+        PreparedMicrophone? prepared = null;
+        using var ready = new ManualResetEventSlim();
+        using var preview = new AudioLevelPreview(token => new TokenAwareReader(token,
+            () => prepared = new(failFirstStop: true)), sample => { if (sample.MicrophonePreviewStarted) ready.Set(); },
+            TimeSpan.FromMilliseconds(10));
+        Need(ready.Wait(Timeout), "Synthetic microphone did not start.");
+        bool failed = false;
+        try { preview.DisposeAsync().AsTask().WaitAsync(Timeout).GetAwaiter().GetResult(); }
+        catch (IOException) { failed = true; }
+        Need(failed && prepared?.Source is { Stops: 1, Disposals: 0 }, "Failed Stop lost ownership.");
+        int reads = prepared!.Source!.Reads;
+        preview.DisposeAsync().AsTask().WaitAsync(Timeout).GetAwaiter().GetResult();
+        Need(prepared.Source is { Starts: 1, Stops: 2, Disposals: 1 } && prepared.Source.Reads == reads,
+            "Retry did not confirm release of the same stopped source.");
+    }
+
     private static void CancelHeldReaderFactory()
     {
         using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
@@ -256,7 +275,7 @@ internal static class M3hAudioLevelPreviewTests
     private sealed class PreparedMicrophone(ManualResetEventSlim? stopEntered = null,
         ManualResetEventSlim? releaseStop = null, bool invalidSample = false,
         ManualResetEventSlim? completeEntered = null, ManualResetEventSlim? releaseComplete = null,
-        ManualResetEventSlim? startEntered = null, ManualResetEventSlim? releaseStart = null) : IPreparedRecordingSource
+        ManualResetEventSlim? startEntered = null, ManualResetEventSlim? releaseStart = null, bool failFirstStop = false) : IPreparedRecordingSource
     {
         private readonly int owner = Environment.CurrentManagedThreadId;
         internal MicrophoneSource? Source;
@@ -268,13 +287,13 @@ internal static class M3hAudioLevelPreviewTests
             Completions++;
             completeEntered?.Set();
             if (releaseComplete is not null) Need(releaseComplete.Wait(Timeout), "Synthetic capture service completion timed out.");
-            return Source = new(stopEntered, releaseStop, invalidSample, startEntered, releaseStart);
+            return Source = new(stopEntered, releaseStop, invalidSample, startEntered, releaseStart, failFirstStop);
         }
         public void Dispose() { Need(Environment.CurrentManagedThreadId == owner, "Prepared mic release changed owner."); Disposals++; }
     }
 
     private sealed class MicrophoneSource(ManualResetEventSlim? stopEntered, ManualResetEventSlim? releaseStop,
-        bool invalidSample, ManualResetEventSlim? startEntered, ManualResetEventSlim? releaseStart) : IRecordingAudioSource
+        bool invalidSample, ManualResetEventSlim? startEntered, ManualResetEventSlim? releaseStart, bool failFirstStop) : IRecordingAudioSource
     {
         private readonly int owner = Environment.CurrentManagedThreadId;
         internal readonly byte[] Packet = BitConverter.GetBytes(invalidSample ? float.NaN : .5f);
@@ -290,6 +309,7 @@ internal static class M3hAudioLevelPreviewTests
         public void Stop()
         {
             SameThread(); Stops++; stopEntered?.Set();
+            if (failFirstStop && Stops == 1) throw new IOException("Synthetic transient stop failure");
             if (releaseStop is not null) Need(releaseStop.Wait(Timeout), "Synthetic mic Stop timed out.");
         }
         public RecordingBlock? Read(ulong epochQpc100ns, ulong? cutoffQpc100ns)

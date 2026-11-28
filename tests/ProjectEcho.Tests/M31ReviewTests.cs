@@ -22,21 +22,27 @@ internal static partial class M31ReviewTests
         Test(4, "active process tree survives a vanished audio child and rejects a changed root", ActiveTree);
         Test(2, "checkpoint-only recovery copy can mix and leaves the source byte-identical", () => RecoverAndMix(output));
         Test(3, "read full legacy and delta checkpoints, including unchanged and omitted watermarks", () => CheckpointVersions(output));
+        Test(3, "published v1 writer dual-track pause, empty segment and crash recovery mix", () => OriginalV1Writer(output));
         Test(11, "failed import removes only this operation's staging folder", () =>
         {
             string library = Path.Combine(output, "import-library");
             string other = Path.Combine(library, ".pending-import-other");
             Directory.CreateDirectory(other);
             var original = Path.Combine(output, "invalid.wav");
-            File.WriteAllText(original, "synthetic malformed audio");
+            using (var wave = new NAudio.Wave.WaveFileWriter(original, NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48000, 1)))
+                wave.WriteSample(float.NaN); // Valid header, invalid decoded sample after staging and copying.
+            var originalBytes = File.ReadAllBytes(original);
             try { AudioImportService.Import(original, library); throw new InvalidOperationException("Malformed WAV published."); }
             catch (Exception ex) when (ex is InvalidDataException or IOException or FormatException) { }
-            if (!Directory.GetDirectories(library).SequenceEqual([other]) || File.ReadAllText(original) != "synthetic malformed audio")
+            if (!Directory.GetDirectories(library).SequenceEqual([other]) || !File.ReadAllBytes(original).SequenceEqual(originalBytes))
                 throw new InvalidDataException("Failed import retained temporary files or changed a neighbouring folder.");
         });
         Test(9, "writer stall retains both synthetic streams within the byte budget", () => M1RecordingTests.WriterStall(Path.Combine(output, "writer-stall")));
+        Test(9, "a filled 32 MiB writer budget still acknowledges microphone stop", () => M1RecordingTests.FullWriterQueue(Path.Combine(output, "writer-full")));
         Test(10, "failed Stop retains the actual later boundary in an incomplete manifest", () => M1RecordingTests.LateStopFailure(Path.Combine(output, "late-stop")));
         Test(13, "invalid API clock discards only ambiguous PCM and resumes on the original source", () => M1RecordingTests.TimestampGap(output));
+        Test(13, "persistent invalid timestamps stop only the affected source", () => M1RecordingTests.PersistentInvalidClock(Path.Combine(output, "clock-fault")));
+        Test(13, "ambiguous late microphone and stop-tail packets preserve the pause clock", () => M1RecordingTests.ClockGapAfterResume(Path.Combine(output, "clock-boundary")));
         Test(16, "cancelling the final mix hash removes the unpublished mix only", () => M3iMixProgressTests.CancelFinalHash(output));
         Test(17, "slow disk does not expire the process identity deadline", () => M1ValidationIsolationTests.DiskDelay(Path.Combine(output, "separate-deadlines")));
         Test(17, "delayed Host exit remains observable after the initial deadline", DelayedHostExit);
@@ -44,6 +50,7 @@ internal static partial class M31ReviewTests
         Test(14, "unity gain reuses verified PCM and source locks survive manifest validation", () => M3iMixProgressTests.SinglePass(output));
         Test(21, "WebVTT cue text escapes markup and round trips exactly once", () => M3SubtitleExportTests.EscapedCue(output));
         Test(24, "the synthetic ASR child exits when its owner dies", () => M3WhisperTests.OwnerExit(output));
+        Test(24, "ASR pipes reach EOF while another local worker is still alive", M3WhisperTests.ConcurrentProcessStart);
         Test(24, "model hash reuse detects same-size rewrites with restored write time", () => M3WhisperTests.ModelHashReuse(output));
         Test(28, "unchanged search revisions are reused and backdated source changes are detected", () => SearchReuse(output));
         Test(30, "a slow MicOn disk probe cannot stall the already active remote track", () => M1RecordingTests.MicDiskThread(Path.Combine(output, "mic-disk-thread")));

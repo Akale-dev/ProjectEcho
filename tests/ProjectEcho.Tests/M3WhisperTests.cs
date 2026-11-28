@@ -147,6 +147,33 @@ internal static class M3WhisperTests
         return result.Status == "Succeeded" ? 0 : 1;
     }
 
+    internal static void ConcurrentProcessStart()
+    {
+        var timeout = TimeSpan.FromSeconds(8);
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ProjectEcho.Tests.exe"))
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, WorkingDirectory = AppContext.BaseDirectory };
+        start.ArgumentList.Add("--m3m-lifetime-child");
+        using var entered = new ManualResetEventSlim();
+        Task<Process> starting;
+        WhisperChild recognizer;
+        lock (ProjectEcho.Core.LocalProcessStart.InheritanceGate)
+        {
+            starting = Task.Run(() => { entered.Set(); return ProjectEcho.Core.LocalProcessStart.Start(start); });
+            if (!entered.Wait(timeout) || starting.Wait(100)) throw new InvalidDataException("Host could inherit the ASR pipe handles.");
+            recognizer = WhisperChild.Start(start);
+        }
+        using (recognizer)
+        using (var peer = starting.WaitAsync(timeout).GetAwaiter().GetResult())
+        {
+            try
+            {
+                Task.WhenAll(recognizer.Output.ReadToEndAsync(), recognizer.Error.ReadToEndAsync()).WaitAsync(timeout).GetAwaiter().GetResult();
+                if (peer.HasExited || !recognizer.Process.WaitForExit(8000)) throw new InvalidDataException("ASR waited for the unrelated worker.");
+            }
+            finally { peer.StandardInput.Close(); peer.WaitForExit(8000); }
+        }
+    }
+
     internal static void OwnerExit(string root)
     {
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ProjectEcho.Tests.exe")) { UseShellExecute = false, CreateNoWindow = true };

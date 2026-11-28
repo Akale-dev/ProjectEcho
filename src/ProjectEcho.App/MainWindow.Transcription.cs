@@ -22,6 +22,8 @@ public partial class MainWindow
     private Task transcriptWork = Task.CompletedTask;
     private CancellationTokenSource? transcriptCancellation;
     private CancellationTokenSource? recognitionCancellation;
+    private string? shortOperationMeeting;
+    private (string Directory, string RevisionId)? pendingRecognitionRevision;
     private Task recognitionWork = Task.CompletedTask;
     private bool TextWorkActive => transcriptBusy || recognitionCancellation is not null;
     private TranscriptRevision? visibleRevision;
@@ -123,7 +125,11 @@ public partial class MainWindow
         {
             if (TryValidateWhisperConfiguration(requireAudio: true, out _)) StartTranscriptWork(RunWhisperAsync, "asr");
         };
-        view.CancelButton.Click += (_, _) => { (recognitionCancellation ?? transcriptCancellation)?.Cancel(); view.StatusText.Text = UiText.T("正在取消并等待文字任务收尾…"); };
+        view.CancelButton.Click += (_, _) =>
+        {
+            CurrentTextCancellation()?.Cancel();
+            view.StatusText.Text = UiText.T("正在取消并等待文字任务收尾…");
+        };
         AttachPlaybackPlayer(player);
         TrackValidationCorrection(view.ThreadsBox, () => ValidNumber(view.ThreadsBox.Text, 1, 64));
         TrackValidationCorrection(view.GpuDeviceBox, () => ValidNumber(view.GpuDeviceBox.Text, 0, 63));
@@ -293,7 +299,9 @@ public partial class MainWindow
         if (selected) ClearValidationIssue(view.MeetingText);
         view.MeetingText.Visibility = !selected && HasValidationIssue(view.MeetingText) ? Visibility.Visible : Visibility.Collapsed;
         if (currentMix is not null) ClearValidationIssue(view.AudioReadinessText);
-        view.CancelButton.IsEnabled = open && TextWorkActive;
+        var cancellable = CurrentTextCancellation();
+        view.CancelButton.IsEnabled = open && cancellable is not null;
+        view.CancelButton.Content = UiText.T(cancellable is not null && cancellable == recognitionCancellation ? "取消识别" : "取消字幕操作");
         view.ImportFileButton.IsEnabled = view.MappingFileButton.IsEnabled = view.ClearMappingButton.IsEnabled = open && !transcriptBusy;
         view.SaveConfigurationButton.IsEnabled = view.WhisperExeButton.IsEnabled = view.WhisperModelButton.IsEnabled = open && !TextWorkActive;
         view.HardwareBox.IsEnabled = view.ThreadsBox.IsEnabled = view.GpuDeviceBox.IsEnabled =
@@ -324,6 +332,13 @@ public partial class MainWindow
         else transcriptWork = work;
     }
 
+    private CancellationTokenSource? CurrentTextCancellation()
+    {
+        if (transcriptCancellation is not null && string.Equals(shortOperationMeeting, selectedMeetingDirectory, StringComparison.OrdinalIgnoreCase))
+            return transcriptCancellation;
+        return selectedMeetingDirectory is not null && IsRecognitionMeeting(selectedMeetingDirectory) ? recognitionCancellation : null;
+    }
+
     private void EnsureTranscriptVersions()
     {
         if (!initialized || WindowCloseRequested || deletingMeeting || transcriptBusy || transcriptionView is not { } view ||
@@ -340,7 +355,7 @@ public partial class MainWindow
         bool recognition = logCategory == "asr";
         using var cancellation = new CancellationTokenSource();
         if (recognition) recognitionCancellation = cancellation;
-        else { transcriptBusy = true; transcriptCancellation = cancellation; }
+        else { transcriptBusy = true; transcriptCancellation = cancellation; shortOperationMeeting = logDirectory; }
         UpdateControls();
         if (logCategory is not null) LogMeeting(logDirectory, logCategory, "文字任务已开始。" + VersionLabel);
         try { await operation(); }
@@ -360,8 +375,20 @@ public partial class MainWindow
         finally
         {
             if (recognition) { recognitionCancellation = null; transcriptionView!.ProgressPanel.Visibility = Visibility.Collapsed; }
-            else { transcriptCancellation = null; transcriptBusy = false; }
-            UpdateControls(); EnsureTranscriptVersions();
+            else { transcriptCancellation = null; transcriptBusy = false; shortOperationMeeting = null; }
+            UpdateControls();
+            if (!transcriptBusy && pendingRecognitionRevision is { } pending)
+            {
+                pendingRecognitionRevision = null;
+                if (selectedMeetingDirectory == pending.Directory && !WindowCloseRequested)
+                    StartTranscriptWork(async () =>
+                    {
+                        await LoadTranscriptVersionsAsync(pending.RevisionId);
+                        if (selectedMeetingDirectory == pending.Directory && !WindowCloseRequested)
+                            transcriptionView!.WorkspaceTabs.SelectedIndex = 1;
+                    });
+            }
+            EnsureTranscriptVersions();
         }
     }
 
@@ -594,12 +621,12 @@ public partial class MainWindow
                 try
                 {
                     RejectReparseAncestors(directory);
-                    var cache = new Dictionary<string, TranscriptRevision>();
-                    foreach (var hit in TranscriptService.Search(directory, query, token))
+                    var matches = TranscriptService.SearchSegments(directory, query, token);
+                    string title = matches.Count > 0 ? MeetingDisplayName(directory) : "";
+                    foreach (var hit in matches)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (!cache.TryGetValue(hit.RevisionId, out var revision)) cache.Add(hit.RevisionId, revision = TranscriptService.Load(directory, hit.RevisionId));
-                        rows.Add(new(directory, revision, revision.Segments.First(s => s.SegmentId == hit.SegmentId), MeetingDisplayName(directory)));
+                        rows.Add(new(directory, hit.Revision, hit.Segment, title));
                         if (rows.Count >= 2000) break;
                     }
                 }
@@ -843,21 +870,17 @@ public partial class MainWindow
                 result.Status == LocalTranscriptionStatus.Failed ? "error" : result.Status == LocalTranscriptionStatus.Cancelled ? "warning" : "info",
                 eventId: "legacy-asr-" + Path.GetFileName(result.AttemptDirectory));
             if (result.Revision is { } revision && selectedMeetingDirectory == meeting.Directory)
-            {
-                if (transcriptBusy) await transcriptWork;
-                if (!transcriptBusy && selectedMeetingDirectory == meeting.Directory && !WindowCloseRequested)
-                {
-                    StartTranscriptWork(() => LoadTranscriptVersionsAsync(revision.RevisionId));
-                    await transcriptWork;
-                    if (selectedMeetingDirectory == meeting.Directory && !WindowCloseRequested) view.WorkspaceTabs.SelectedIndex = 1;
-                }
-            }
-            if (string.Equals(selectedMeetingDirectory, meeting.Directory, StringComparison.OrdinalIgnoreCase) && !WindowCloseRequested)
+                pendingRecognitionRevision = (meeting.Directory, revision.RevisionId);
+            if (!transcriptBusy && string.Equals(selectedMeetingDirectory, meeting.Directory, StringComparison.OrdinalIgnoreCase) && !WindowCloseRequested)
                 view.StatusText.Text = UiText.F($"{meeting.Id} · {result.Status} · {result.ElapsedMilliseconds / 1000d:F1} 秒\n{UiText.T(result.Message)}");
         }
         finally
         {
             try { if (audio is not null) AsrAudioPreparation.Release(inputRoot, audio); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                LogMeeting(meeting.Directory, "diagnostic", UiText.T("识别临时音频尚未清理。") + " " + ex.GetType().Name, "warning");
+            }
             finally { SetRecognitionMeeting(null); }
         }
     }

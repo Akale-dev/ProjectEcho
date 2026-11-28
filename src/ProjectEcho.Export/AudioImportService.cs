@@ -52,15 +52,20 @@ public static class AudioImportService
         string originalRelative = "sources/original" + extension, mixRelative = "derived/imported";
         string copied = M2FileSafety.Inside(pending, originalRelative), mixRoot = M2FileSafety.Inside(pending, mixRelative);
         Directory.CreateDirectory(Path.GetDirectoryName(copied)!); Directory.CreateDirectory(mixRoot);
-        string originalHash = M2FileSafety.Hash(original, cancellationToken);
+        string originalHash;
         using (var destination = new FileStream(copied, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256))
         {
             byte[] bytes = new byte[65536]; int count;
             while ((count = original.Read(bytes)) != 0)
-            { cancellationToken.ThrowIfCancellationRequested(); destination.Write(bytes, 0, count); }
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                hash.AppendData(bytes, 0, count);
+                destination.Write(bytes, 0, count);
+            }
             destination.Flush(true);
+            originalHash = Convert.ToHexStringLower(hash.GetHashAndReset());
         }
-        if (M2FileSafety.Hash(copied, cancellationToken) != originalHash) throw new InvalidDataException("原始录音副本哈希不符。");
         var measurement = Decode(copied, extension, null, 1, cancellationToken);
         M2FileSafety.RequireDiskSpace(root, checked(measurement.Frames * 4 + 4096));
         string raw = M2FileSafety.Inside(mixRoot, "decoded.pending.wav"), wave = M2FileSafety.Inside(mixRoot, "mixed_full.wav");

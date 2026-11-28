@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private MediaPlayer player = new() { Volume = 1 };
     private SessionState state = SessionState.Idle;
     private CaptureHostClient? host;
+    private Func<CaptureHostClient> createCaptureHost = static () => new();
     private string? mixedPath;
     private bool initialized;
     private bool closeAfterSave;
@@ -32,7 +33,7 @@ public partial class MainWindow : Window
     private Func<CaptureOptions, PreflightResult> recordingPreflight = SourceDiscovery.Preflight;
     private bool starting;
     private bool launching;
-    private bool stopRequested;
+    private volatile bool stopRequested;
     private bool isTrial;
     private bool startedFromReservation;
     private bool microphoneEnabled;
@@ -294,7 +295,6 @@ public partial class MainWindow : Window
         state = SessionState.Recording;
         preparingCapturePreviewStop = false;
         ResetRecordingLevelCounters();
-        largeIndexNoticeShown = false;
         starting = true;
         launching = true;
         stopRequested = false;
@@ -312,7 +312,7 @@ public partial class MainWindow : Window
             if (stopRequested) throw new OperationCanceledException(UiText.T("启动已取消，没有开始采集。"));
             SetStatus(UiText.T("正在建立单一 CaptureHost；不会回退到其他来源。\n"));
             if (host is not null) await host.DisposeAsync();
-            var createdHost = new CaptureHostClient();
+            var createdHost = createCaptureHost();
             host = createdHost;
             host.EventReceived += value => Dispatcher.BeginInvoke(() =>
             {
@@ -341,7 +341,7 @@ public partial class MainWindow : Window
             SetStatus(UiText.T("未确认完整录音：") + ex.Message);
             recordingLogDirectory = null;
             ResetConsentAfterSession(keepDraft: !fromReservation);
-            if (!fromReservation) TitleBox.Text = titleBeforeStart;
+            if (!fromReservation) TitleBox.Text = defaultManualTitle ? autoTitle : titleBeforeStart;
             HighlightRecordingErrors([ex.Message]);
             ShowRecordingValidation(UiText.T("未确认完整录音：") + ex.Message);
             if (!trial && Directory.Exists(options.SessionDirectory)) startupLibraryWork = RefreshStartupLibraryAsync();
@@ -395,15 +395,6 @@ public partial class MainWindow : Window
             case "health" when value.Health is { } health && state is (SessionState.Recording or SessionState.Paused or SessionState.Stopping):
                 bool previousSourceFault = recordingSourceFaulted;
                 recordingSourceFaulted = health.RemoteFaulted || health.MicrophoneFaulted;
-                if (!largeIndexNoticeShown && health.JournalBytes >= 1792L * 1024 * 1024 && state == SessionState.Recording)
-                {
-                    largeIndexNoticeShown = true;
-                    _ = Dispatcher.BeginInvoke(() =>
-                    {
-                        if (ReferenceEquals(host, eventHost) && state == SessionState.Recording)
-                            AppDialog.Inform(this, UiText.T("长时间录音"), UiText.T(LargeIndexNotice));
-                    });
-                }
                 bool clockPaused = pausedRecordingElapsedUs is not null || state == SessionState.Paused;
                 if (!clockPaused && !health.Paused)
                 {
@@ -593,8 +584,6 @@ public partial class MainWindow : Window
         if (closeAfterSave && SessionRules.CanStart(state)) Close();
     }
 
-    private bool largeIndexNoticeShown;
-    private const string LargeIndexNotice = "录音索引已接近 2 GiB。可以继续录音，之后打开或混音可能需要较长时间。";
 
     private static RenderResult RenderIncompletePreview(CaptureResult result)
     {
@@ -635,6 +624,8 @@ public partial class MainWindow : Window
         MicBox.SelectedIndex = -1;
         ResetRecordingLevelCounters();
         if (!keepDraft) SetDefaultTitle();
+        // The scheduled auto-end belonged to that recording; the next immediate start has the setting it had before.
+        if (startedFromReservation) RestoreImmediateAutoStop();
     }
 
     private void ShowPausedCaptureHealth()
@@ -987,7 +978,11 @@ public partial class MainWindow : Window
     internal bool SaveForSessionEnding()
     {
         if (systemEnding) return false;
-        if (state is not (SessionState.Recording or SessionState.Paused or SessionState.Stopping)) return true;
+        RememberTranscriptDraft();
+        bool HasDrafts() => transcriptDrafts.Values.Any(draft => draft.HasChanges);
+        if (state is not (SessionState.Recording or SessionState.Paused or SessionState.Stopping))
+            return (state != SessionState.Faulted || host is null) && !HasDrafts();
+        bool wasStarting = starting || launching;
         systemEnding = true;
         var frame = new System.Windows.Threading.DispatcherFrame();
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
@@ -1003,7 +998,9 @@ public partial class MainWindow : Window
             // Windows expects a synchronous reply. Pump the normal Host callbacks until storage
             // is confirmed. A slow save vetoes this query and continues in the open application.
             System.Windows.Threading.Dispatcher.PushFrame(frame);
-            return state is SessionState.Saved or SessionState.SavedIncomplete;
+            bool resolved = state is SessionState.Saved or SessionState.SavedIncomplete ||
+                (wasStarting && state == SessionState.StoppedWithError && host is null);
+            return resolved && !HasDrafts();
         }
         finally { timer.Stop(); systemEnding = false; UpdateControls(); }
     }
@@ -1044,6 +1041,8 @@ public partial class MainWindow : Window
     {
         var jobs = new List<string>();
         if (recognitionCancellation is not null) jobs.Add(UiText.T("本地识别"));
+        bool importing = batchImportCancellation is not null || (exportBusy && activeProcessingLogCategory == "import");
+        if (importing) jobs.Add(UiText.T("导入录音"));
         if (pendingMixes.Count > 0 || (exportBusy && activeProcessingLogCategory == "mix")) jobs.Add(UiText.T("混音"));
         if (exportBusy && activeProcessingLogCategory == "export") jobs.Add(UiText.T("音频导出"));
         return jobs.Count == 0 || AppDialog.Confirm(this, UiText.T("后台任务仍在运行"),

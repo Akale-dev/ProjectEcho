@@ -18,12 +18,12 @@ public partial class MainWindow
             : hour.AddHours(1).AddMinutes(minute == 30 ? 30 : 0);
     }
 
+    // A start can be today or tomorrow. A reservation kept from an older version for a later day is shown as tomorrow
+    // when it is edited; the summary shows the new date before it is set again.
     private void SetScheduleTime(DateTimeOffset time)
     {
         var local = time.LocalDateTime;
-        var today = scheduleNow().LocalDateTime.Date;
-        ScheduleDateBox.SelectedIndex = local.Date == today ? 0 : local.Date == today.AddDays(1) ? 1 : 2;
-        ScheduleDateText.Text = local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        ScheduleDateBox.SelectedIndex = local.Date <= scheduleNow().LocalDateTime.Date ? 0 : 1;
         ScheduleHourBox.Text = local.ToString("HH", CultureInfo.InvariantCulture);
         ScheduleMinuteBox.Text = local.ToString("mm", CultureInfo.InvariantCulture);
         UpdateScheduleTime();
@@ -33,8 +33,6 @@ public partial class MainWindow
     {
         var date = scheduleNow().LocalDateTime.Date;
         if (ScheduleDateBox.SelectedIndex == 1) date = date.AddDays(1);
-        if (ScheduleDateBox.SelectedIndex == 2 && !DateTime.TryParseExact(ScheduleDateText.Text.Trim(), "yyyy-MM-dd",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out date)) return null;
         if (!int.TryParse(ScheduleHourBox.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int hour) || hour > 23 ||
             !int.TryParse(ScheduleMinuteBox.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int minute) || minute > 59) return null;
         var local = DateTime.SpecifyKind(date.Date.AddHours(hour).AddMinutes(minute), DateTimeKind.Unspecified);
@@ -45,7 +43,6 @@ public partial class MainWindow
     private void UpdateScheduleTime()
     {
         if (!initialized) return;
-        ScheduleDateText.Visibility = ScheduleDateBox.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         var due = ReadScheduleTime();
         ScheduleSummaryText.Text = due is { } shown ? UiText.F($"{ScheduleTimeText(shown)} 开始") : "—";
         ScheduleRelativeText.Text = due is { } time && time > scheduleNow()

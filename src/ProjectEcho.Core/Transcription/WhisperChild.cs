@@ -21,20 +21,34 @@ internal sealed class WhisperChild(Process process, StreamReader output, StreamR
             var child = System.Diagnostics.Process.Start(start) ?? throw new IOException("本地转写进程未启动。");
             return new(child, child.StandardOutput, child.StandardError, null);
         }
+        lock (LocalProcessStart.InheritanceGate) return StartWindows(start);
+    }
+
+    private static WhisperChild StartWindows(ProcessStartInfo start)
+    {
         var job = CreateJobObjectW(0, null);
         if (job.IsInvalid) { var ex = new Win32Exception(); job.Dispose(); throw ex; }
-        var stdout = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-        var stderr = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        AnonymousPipeServerStream? stdout = null, stderr = null;
         try
         {
             var limits = new ExtendedLimits { Basic = new BasicLimits { Flags = 0x2000 } }; // KILL_ON_JOB_CLOSE
             Check(SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<ExtendedLimits>()));
+            stdout = new(PipeDirection.In, HandleInheritability.Inheritable);
+            stderr = new(PipeDirection.In, HandleInheritability.Inheritable);
             using var stdin = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-            var child = Launch(start, job, stdin.ClientSafePipeHandle, stdout.ClientSafePipeHandle, stderr.ClientSafePipeHandle);
-            stdout.DisposeLocalCopyOfClientHandle(); stderr.DisposeLocalCopyOfClientHandle(); stdin.DisposeLocalCopyOfClientHandle();
+            Process child;
+            try { child = Launch(start, job, stdin.ClientSafePipeHandle, stdout.ClientSafePipeHandle, stderr.ClientSafePipeHandle); }
+            finally { stdin.DisposeLocalCopyOfClientHandle(); }
+            stdout.DisposeLocalCopyOfClientHandle(); stderr.DisposeLocalCopyOfClientHandle();
             return new(child, new StreamReader(stdout, Encoding.UTF8), new StreamReader(stderr, Encoding.UTF8), job);
         }
-        catch { job.Dispose(); stdout.Dispose(); stderr.Dispose(); throw; }
+        catch
+        {
+            job.Dispose();
+            stdout?.DisposeLocalCopyOfClientHandle(); stderr?.DisposeLocalCopyOfClientHandle();
+            stdout?.Dispose(); stderr?.Dispose();
+            throw;
+        }
     }
 
     private static Process Launch(ProcessStartInfo start, SafeFileHandle job, SafePipeHandle input, SafePipeHandle output, SafePipeHandle error)

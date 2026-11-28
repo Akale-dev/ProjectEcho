@@ -20,6 +20,14 @@ public partial class MainWindow
     private async Task RefreshStartupLibraryAsync(bool rebuild = true)
     {
         if (!DataRootAvailable || WindowCloseRequested) return;
+        if (!rebuild && !startupLibraryWork.IsCompleted)
+        {
+            // Let the scan publish its index before querying it with the new filter.
+            int previousGeneration = libraryRefreshGeneration;
+            var requested = libraryQuery;
+            await startupLibraryWork;
+            if (WindowCloseRequested || !DataRootAvailable || libraryQuery != requested || previousGeneration != libraryRefreshGeneration) return;
+        }
         CancelStartupLibraryRefresh();
         int generation = libraryRefreshGeneration;
         string directory = dataRoot;

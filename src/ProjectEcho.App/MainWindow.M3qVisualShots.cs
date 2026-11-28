@@ -75,6 +75,22 @@ public partial class MainWindow
                 scheduleSleep = new ReservationSleepRequest(flags => { sleepCalls.Add(flags); return 1; });
                 Need(ScheduleKeepAwakeBox.IsChecked == true && ScheduleKeepAwakeBox.IsEnabled, "Keep-awake default.");
                 var click = new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent);
+                // Scheduling switches auto-end on at five minutes and leaving it brings the immediate setting back;
+                // an auto-end the user had already switched on keeps its time.
+                SetAutoStopSelection(new(false, 10)); StartModeBox.SelectedIndex = 1;
+                Need(AutoStopForCurrentSelection() == new RecordingAutoStopOptions(true, 5), "Scheduling did not switch auto-end on at five minutes.");
+                StartModeBox.SelectedIndex = 0;
+                Need(AutoStopForCurrentSelection() == new RecordingAutoStopOptions(false, 10), "Leaving scheduling did not bring the immediate auto-end back.");
+                SetAutoStopSelection(new(true, 10)); StartModeBox.SelectedIndex = 1;
+                Need(AutoStopForCurrentSelection() == new RecordingAutoStopOptions(true, 10), "Scheduling replaced an auto-end time the user had chosen.");
+                StartModeBox.SelectedIndex = 0; SetAutoStopSelection(new(false, 5));
+                // Only today and tomorrow; a later day kept by an older version is shown as tomorrow when edited.
+                StartModeBox.SelectedIndex = 1;
+                Need(ScheduleDateBox.Items.Count == 2, "The date choice offers more than today and tomorrow.");
+                SetScheduleTime(clock.AddDays(3));
+                Need(ScheduleDateBox.SelectedIndex == 1 && ReadScheduleTime()?.LocalDateTime.Date == clock.LocalDateTime.Date.AddDays(1),
+                    "A later day was not shown as tomorrow.");
+                StartModeBox.SelectedIndex = 0;
                 // A microphone that was already on comes back when scheduling is left; one switched on while scheduling does not.
                 SetMicrophoneRequested(true); StartModeBox.SelectedIndex = 1; StartModeBox.SelectedIndex = 0;
                 Need(microphoneRequested, "Opening and leaving scheduling switched off a microphone that was already on.");
@@ -90,6 +106,14 @@ public partial class MainWindow
                 Need(ScheduleRelativeText.Text == "15 分钟后" && ScheduleSummaryText.Text.StartsWith("1月20日 ", StringComparison.Ordinal) &&
                     ScheduleSummaryText.Text.EndsWith(" 09:15 开始", StringComparison.Ordinal), "Start time wording: " + ScheduleSummaryText.Text);
                 await RenderAsync(); Save("17-schedule-setup-light.png");
+                // The choices start right under the mode switch; the summary sits just above the button it confirms.
+                double Top(FrameworkElement element) => element.TranslatePoint(new Point(), RecordingStateCard).Y;
+                double Bottom(FrameworkElement element) => element.TranslatePoint(new Point(0, element.ActualHeight), RecordingStateCard).Y;
+                bool ScheduleLayoutFits() => RecordingScrollViewer.ScrollableHeight < 1 && Bottom(ScheduleChoicesPanel) <= Top(ScheduleSummaryPanel) &&
+                    Bottom(ScheduleSummaryPanel) <= Top(ScheduleConfirmButton) && Top(ScheduleConfirmButton) - Bottom(ScheduleSummaryPanel) <= 20 &&
+                    ScheduleNextHalfButton.TranslatePoint(new Point(ScheduleNextHalfButton.ActualWidth, 0), SchedulePanel).X <= SchedulePanel.ActualWidth + 1;
+                Need(Top(ScheduleChoicesPanel) - Bottom(StartModeBox) <= 20 && ScheduleLayoutFits(),
+                    $"Scheduled start layout: gap under the mode switch {Top(ScheduleChoicesPanel) - Bottom(StartModeBox):0}.");
                 SetMicrophoneRequested(true);
                 Need(TitleBox.Text == autoTitle, "The harness expects the untouched default title here.");
                 await ArmScheduleAsync();
@@ -120,12 +144,10 @@ public partial class MainWindow
                 ScheduleKeepAwakeBox.IsChecked = false;
                 Width = MinWidth; Height = MinHeight; await RenderAsync(); Save("36-schedule-sleep-allowed.png");
                 double restartChoiceHeight = ScheduleRestartBox.ActualHeight;
-                Need(RecordingScrollViewer.ScrollableHeight < 1 && ScheduleKeepAwakeBox.IsVisible &&
-                    ScheduleNextHalfButton.TranslatePoint(new Point(ScheduleNextHalfButton.ActualWidth, 0), SchedulePanel).X <= SchedulePanel.ActualWidth + 1 &&
-                    ScheduleKeepAwakeBox.TranslatePoint(new Point(0, ScheduleKeepAwakeBox.ActualHeight), RecordingStateCard).Y <=
-                        ScheduleConfirmButton.TranslatePoint(new Point(), RecordingStateCard).Y, "Scheduled settings do not fit minimum size.");
+                Need(ScheduleKeepAwakeBox.IsVisible && ScheduleLayoutFits(), "Scheduled settings do not fit minimum size.");
                 ChangeLanguage("en", persist: false); await RenderAsync(); Save("40-schedule-minimum-en.png");
-                Need(ScheduleRestartBox.ActualHeight <= restartChoiceHeight + 1, "The restart choice wraps in English at the minimum size.");
+                Need(ScheduleRestartBox.ActualHeight <= restartChoiceHeight + 1 && ScheduleLayoutFits(),
+                    "The restart choice wraps, or the scheduled settings do not fit, in English at the minimum size.");
                 ChangeLanguage("zh-CN", persist: false); Width = 1280; Height = 720;
                 ScheduleIn30Button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 // The time was changed after an edit: a default title follows the new time, a typed one is kept.
@@ -185,6 +207,8 @@ public partial class MainWindow
                         checkedOptions.ProcessSource?.Root == sources[0].Root && scheduledRemoteOnly && host is null &&
                         !microphoneEnabled && reservation is null && StartButton.IsVisible, "Start now bypassed ordinary preflight or replaced mic.");
                     Need(checkedOptions?.Title == SessionDefaults.Title(clock), "A default title did not take the actual start time: " + checkedOptions?.Title);
+                    Need(confirmedAutoStop == new RecordingAutoStopOptions(true, 5) && AutoStopForCurrentSelection() == new RecordingAutoStopOptions(false, 5),
+                        "The scheduled start did not use the five-minute auto-end, or the immediate setting did not come back after it.");
 
                     SourceBox.SelectedItem = SourceBox.Items.Cast<ProcessSource>().Single(item => item.Root == sources[0].Root);
                     StartModeBox.SelectedIndex = 1;
@@ -335,7 +359,8 @@ public partial class MainWindow
             SetLevelMeterTargets(.08, .03);
             for (int frame = 0; frame < 6; frame++) await RenderAsync();
             Save("04-record-live-light.png");
-            var liveHealth = new RecordingHealth(elapsedUs, false, true, 0, .1f, 100, 100, "", "", 0, 1000000);
+            var liveHealth = new RecordingHealth(elapsedUs, false, true, 0, .1f, 100, 100,
+                "收到有效包 · 尚未观察到声音", "已观察到声音", 0, 1000000);
             view.MeetingText.Text = "untouched by meter update";
             HandleHostEvent(new(1, "", "", "health", Health: liveHealth));
             Need(view.MeetingText.Text == "untouched by meter update" && RemoteHealth.Text.Contains("100"),
@@ -490,10 +515,10 @@ public partial class MainWindow
             await SaveDialogAsync("23-dialog-delete-light.png", AppDialog.Preview(this, UiText.F($"删除会议“{"项目周会"}”？\n").TrimEnd('\n').Split('\n')[0],
                 "会议、录音与转写将移到数据目录内的 DeletedMeetings，可从该目录恢复。", UiText.T("删除"), UiText.T("取消"), destructive: true));
             await SaveDialogAsync("24-dialog-notice-light.png", AppDialog.Preview(this, UiText.T("当前字幕版本没有发现时间戳错误。"), null, UiText.T("好"), null, destructive: false));
-            await SaveDialogAsync("46-recovery-before-mix.png", AppDialog.Preview(this, UiText.T(RecoveryMixNotice), null, UiText.T("好"), null, false));
+            await SaveDialogAsync("46-recovery-before-mix.png", AppDialog.Preview(this, UiText.T("录音尚未完成保存"),
+                UiText.T(RecoveryMixNotice), UiText.T("创建恢复副本"), UiText.T("返回"), false));
             await SaveDialogAsync("49-start-failure.png", AppDialog.Preview(this, UiText.T("请检查来源、设备和保存位置后重试。"),
                 null, UiText.T("好"), null, false));
-            await SaveDialogAsync("47-large-index.png", AppDialog.Preview(this, UiText.T(LargeIndexNotice), null, UiText.T("好"), null, false));
             await SaveDialogAsync("48-close-background-jobs.png", AppDialog.Preview(this, UiText.T("后台任务仍在运行"),
                 UiText.T("关闭窗口会取消以下任务。") + "\n" + UiText.T("本地识别") + "\n" + UiText.T("混音"),
                 UiText.T("取消任务并关闭"), UiText.T("返回"), false, confirmIsDefault: false));

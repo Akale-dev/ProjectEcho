@@ -212,7 +212,11 @@ internal static partial class M3mAutoStopTests
         using var child = Process.Start(start)!;
         try
         {
-            var identity = new ProcessIdentity(child.Id, child.StartTime.ToUniversalTime().Ticks, child.MainModule!.FileName, child.ProcessName);
+            // Give the newly spawned fixture time to load its main module before
+            // asking the production watcher to verify the known executable path.
+            if (!SpinWait.SpinUntil(() => { child.Refresh(); return child.MainModule is not null; }, TimeSpan.FromSeconds(5)))
+                throw new InvalidDataException("Owned fixture did not load its executable.");
+            var identity = new ProcessIdentity(child.Id, child.StartTime.ToUniversalTime().Ticks, executable, child.ProcessName);
             using var watch = new RecordingProcessLifetime(identity);
             Need(!watch.HasExited, "A live child was marked exited.");
             bool rejected = false;

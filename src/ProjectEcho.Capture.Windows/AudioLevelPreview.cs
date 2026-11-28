@@ -41,7 +41,7 @@ public sealed class AudioLevelPreview : IDisposable, IAsyncDisposable
     private readonly Func<CancellationToken, IAudioLevelPreviewReader> createReader;
     private readonly Action<AudioLevelPreviewSnapshot> changed;
     private readonly TimeSpan interval;
-    private readonly TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly PreviewRelease release = new();
     private readonly CancellationTokenSource cancellation = new();
     private IAudioLevelPreviewReader? activeReader;
     private bool stopped;
@@ -95,26 +95,23 @@ public sealed class AudioLevelPreview : IDisposable, IAsyncDisposable
         catch (Exception ex) { failure = ex; }
         finally
         {
-            Exception? cleanupFailure = null;
-            try { reader?.Dispose(); }
-            catch (Exception ex) { cleanupFailure = ex; }
-            Volatile.Write(ref activeReader, null);
-            // A worker error cannot advertise mic-off before the microphone's
-            // real stop/release boundary. Failed release remains explicitly unsafe.
-            if (failure is not null || cleanupFailure is not null)
+            void Report(Exception ex, bool unconfirmed)
             {
                 bool notify;
                 lock (gate) notify = !stopped;
                 if (notify)
                 {
-                    var ex = cleanupFailure ?? failure!;
                     var error = new AudioLevelPreviewReading(0, AudioLevelPreviewState.Unavailable,
                         $"meter_worker:{ex.GetType().Name}:0x{ex.HResult:X8}");
-                    try { changed(new(error, error, Stopwatch.GetTimestamp(), cleanupFailure is not null)); } catch { }
+                    try { changed(new(error, error, Stopwatch.GetTimestamp(), unconfirmed)); } catch { }
                 }
             }
-            if (cleanupFailure is null) finished.TrySetResult();
-            else finished.TrySetException(cleanupFailure);
+            release.FinishOnOwner(() =>
+            {
+                reader?.Dispose();
+                Volatile.Write(ref activeReader, null);
+                if (failure is not null) Report(failure, false);
+            }, ex => Report(ex, true));
         }
     }
 
@@ -125,19 +122,18 @@ public sealed class AudioLevelPreview : IDisposable, IAsyncDisposable
     /// </summary>
     public void Dispose()
     {
-        lock (gate) { stopped = true; Monitor.PulseAll(gate); }
-        cancellation.Cancel(); // Only nonblocking managed flag callbacks are registered.
-        Volatile.Read(ref activeReader)?.RequestStop();
-        if (Thread.CurrentThread != worker) finished.Task.GetAwaiter().GetResult();
+        var completion = DisposeAsync();
+        if (Thread.CurrentThread != worker) completion.AsTask().GetAwaiter().GetResult();
     }
 
     /// <summary>UI must await this actual mic stop/release boundary before showing MicOff or starting recording.</summary>
     public ValueTask DisposeAsync()
     {
+        var completion = release.Request();
         lock (gate) { stopped = true; Monitor.PulseAll(gate); }
         cancellation.Cancel();
         Volatile.Read(ref activeReader)?.RequestStop();
-        return new ValueTask(finished.Task);
+        return new ValueTask(completion);
     }
 }
 
@@ -224,8 +220,10 @@ internal sealed class WindowsAudioLevelPreviewReader(AudioLevelPreviewSelection 
     public void RequestStop() => microphone?.RequestStop();
     public void Dispose()
     {
-        try { microphone?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
-        finally { try { processMeters?.Dispose(); } finally { enumerator.Dispose(); } }
+        microphone?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        processMeters?.Dispose();
+        processMeters = null;
+        enumerator.Dispose();
     }
 }
 

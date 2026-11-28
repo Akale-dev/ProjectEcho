@@ -106,6 +106,8 @@ public partial class MainWindow
         ModeBox.SelectedIndex = 1; EndpointBox.SelectedIndex = 0; TitleBox.Text = draft;
         var endpointBefore = EndpointBox.SelectedItem;
         state = SessionState.Recording; starting = true; host = new CaptureHostClient();
+        microphoneEnabled = true;
+        SetMicrophoneRequested(true); // Synthetic UI state; the isolated window has no device preview.
         bool noticeShown = false;
         _ = Dispatcher.BeginInvoke(new Action(() =>
         {
@@ -124,6 +126,19 @@ public partial class MainWindow
         TitleBox.Text = autoTitle = SessionDefaults.Title(manualStart.AddHours(-2));
         await StartCaptureAsync(false);
         Need(titleAtRequest == SessionDefaults.Title(manualStart), "Manual start retained the window's earlier default title.");
+        recordingPreflight = _ => new(true, [], [], 96000, 1_000_000_000, "synthetic");
+        createCaptureHost = () =>
+        {
+            _ = Dispatcher.BeginInvoke(new Action(() => Application.Current.Windows.OfType<AppDialog>().Single().Close()));
+            throw new IOException("Synthetic start failure before creating a process.");
+        };
+        await StartCaptureAsync(false);
+        Need(TitleBox.Text == autoTitle && TitleBox.Text == SessionDefaults.Title(manualStart) && host is null,
+            "Synchronous start failure turned a default title into a user title.");
+        manualStart = manualStart.AddHours(1);
+        recordingPreflight = selection => { titleAtRequest = selection.Title; return new(false, ["synthetic preflight stop"], [], 0, 0, "synthetic"); };
+        await StartCaptureAsync(false);
+        Need(titleAtRequest == SessionDefaults.Title(manualStart), "Retry reused the failed start's time.");
         TitleBox.Text = "用户指定标题"; await StartCaptureAsync(false);
         Need(titleAtRequest == "用户指定标题", "Manual start replaced an edited title.");
         await startupLibraryWork;

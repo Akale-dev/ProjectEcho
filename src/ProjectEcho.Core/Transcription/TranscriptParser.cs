@@ -58,7 +58,7 @@ internal static partial class TranscriptParser
             if (!match.Success || (!vtt && match.Groups[3].Value.Trim().Length != 0)) throw new InvalidDataException("字幕时间行无效。");
             long start = Timestamp(match.Groups[1].Value, vtt), end = Timestamp(match.Groups[2].Value, vtt);
             string content = string.Join('\n', lines.Skip(timingLine + 1)).Trim();
-            if (vtt) content = content.Replace("&lt;", "<").Replace("&gt;", ">").Replace("&amp;", "&");
+            if (vtt) content = System.Net.WebUtility.HtmlDecode(content);
             if (content.Length == 0) throw new InvalidDataException("字幕段没有文本。");
             segments.Add(new($"segment-{segments.Count + 1:D6}", start, end, null, "unknown", content, "approximate"));
             if (segments.Count > TranscriptFiles.MaximumSegments) throw new InvalidDataException("字幕超过五万段。");

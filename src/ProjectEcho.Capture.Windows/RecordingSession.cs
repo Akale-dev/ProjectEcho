@@ -568,6 +568,8 @@ public sealed class RecordingSession : IAsyncDisposable
 
     private void Drain(Live source, ulong? cutoff, int limit)
     {
+        // Limit the total wait for writer capacity across this source's entire tail.
+        var tailWait = cutoff.HasValue ? Stopwatch.StartNew() : null;
         for (int i = 0; i < limit; i++)
         {
             if (writerError is not null) throw new IOException("停止读取新PCM：写盘失败。", writerError);
@@ -577,8 +579,15 @@ public sealed class RecordingSession : IAsyncDisposable
             {
                 if (cutoff is null) return;
                 PublishPending(source, cutoff.Value, true);
-                SpinWait.SpinUntil(() => writerError is not null ||
-                    Interlocked.Read(ref queuedBytes) <= MaximumQueuedPcmBytes - CapturePacketScratch.MaximumBytes);
+                var remaining = TimeSpan.FromSeconds(1) - tailWait!.Elapsed;
+                ulong beforeWait = now();
+                bool room = remaining > TimeSpan.Zero && SpinWait.SpinUntil(() => writerError is not null ||
+                    Interlocked.Read(ref queuedBytes) <= MaximumQueuedPcmBytes - CapturePacketScratch.MaximumBytes, remaining);
+                // This part of the loop was spent waiting for disk, including on MicOff
+                // while remote capture continues. Keep it out of the scheduler-gap detector.
+                lastIteration += Math.Min(now() - beforeWait, 10_000_000UL);
+                if (!room)
+                    throw new IOException("原轨写盘积压，未确认的尾包已标记为不完整。");
                 if (writerError is not null) throw new IOException("写盘失败。", writerError);
             }
             RecordingBlock? block;
@@ -591,6 +600,13 @@ public sealed class RecordingSession : IAsyncDisposable
                 Array.Clear(block.Pcm);
                 source.AmbiguousFrames += block.RawFrameCount;
                 captureFault = true;
+                source.ConsecutiveInvalidClocks++;
+                source.InvalidClockPackets++;
+                if (source.ConsecutiveInvalidClocks >= 32 || source.InvalidClockPackets >= 256)
+                {
+                    source.ClockFailed = true;
+                    throw new InvalidDataException("来源持续报告无效音频时间，已停止此来源。");
+                }
                 if (!source.ReportedTimestampGap)
                 {
                     source.ReportedTimestampGap = true;
@@ -598,6 +614,7 @@ public sealed class RecordingSession : IAsyncDisposable
                 }
                 continue;
             }
+            source.ConsecutiveInvalidClocks = 0;
             source.Discarded += block.DiscardedFrames;
             ObserveDevicePosition(source, block);
             if ((block.Flags & 1) != 0 && source.SeenPacket) { captureFault = true; warnings.Enqueue(source.Source.Id + " 报告音频不连续。"); }
@@ -764,7 +781,7 @@ public sealed class RecordingSession : IAsyncDisposable
         if (activeEnd > 0) autoStopMonitor!.Observe(PacketEnd(source, block, previous + activeEnd), 1);
     }
 
-    private const int DeviceInvalidatedHResult = unchecked((int)0x88890004); // AUDCLNT_E_DEVICE_INVALIDATED
+    internal const int DeviceInvalidatedHResult = unchecked((int)0x88890004); // AUDCLNT_E_DEVICE_INVALIDATED
 
     private ulong CloseSources(IReadOnlyList<Live> selected, string operation, string requestId)
     {
@@ -797,7 +814,7 @@ public sealed class RecordingSession : IAsyncDisposable
                 SetSegmentOffset(source, recordingClock.ExcludedAtFrozenBoundary(source.Cutoff));
             try
             {
-                if (source.Started && !source.StopFailed && !source.DeviceInvalidated) Drain(source, source.Cutoff, 1024);
+                if (source.Started && !source.StopFailed && !source.DeviceInvalidated && !source.ClockFailed) Drain(source, source.Cutoff, 1024);
                 PublishPending(source, source.Cutoff, true);
             }
             catch (Exception ex) { captureFault = true; warnings.Enqueue(source.Source.Id + " 尾包未完整处理：" + ex.Message); }
@@ -947,6 +964,8 @@ public sealed class RecordingSession : IAsyncDisposable
         public long AmbiguousFrames, UnmappedGapFrames;
         public ulong LastStoredEnd;
         public bool ReportedTimestampGap;
+        public int ConsecutiveInvalidClocks, InvalidClockPackets;
+        public bool ClockFailed;
         public bool DeviceInvalidated;
         public Queue<RecordingBlock> Pending { get; } = new();
         public bool Prepared, Started, StopFailed, DeviceLimited, DeviceClockAnomaly, SeenPacket, LastSilent, ObservedSound;

@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="Fixtures/M1v1/*" CopyToOutputDirectory="PreserveNewest" />
     <!-- Explicit WPF playback child only; keep this harness a console executable. -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <Compile Include="../../src/ProjectEcho.App/CaptureHostClient.cs" Link="CaptureHostClient.cs" />

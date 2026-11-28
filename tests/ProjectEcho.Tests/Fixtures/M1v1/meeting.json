@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "m1-recording-1",
+  "timelinePolicy": "pause-excluded-v1",
+  "isSynthetic": true,
+  "title": "Synthetic v1",
+  "project": "\u672A\u5206\u7C7B",
+  "startedAtUtc": "2026-01-01T00:00:00+00:00",
+  "epochQpc100ns": "10000000",
+  "duration100ns": 200000,
+  "captureIndexPath": "journal/capture-index.jsonl",
+  "storageComplete": false,
+  "finalCheckpointSequence": 18,
+  "warnings": [
+    "synthetic empty segment"
+  ],
+  "chunks": [
+    {
+      "ChunkId": "remote-1-000001",
+      "SegmentId": "remote-1",
+      "SourceId": "remote",
+      "Path": "sources/remote/remote-1-000001.wav",
+      "Format": {
+        "SampleRate": 8000,
+        "Channels": 1,
+        "BitsPerSample": 16,
+        "IsFloat": false,
+        "BlockAlign": 2,
+        "ChannelMask": 0
+      },
+      "FrameCount": 80,
+      "PcmBytes": 160,
+      "DataOffsetBytes": 44,
+      "PcmSha256": "b393978842a0fa3d3e1470196f098f473f9678e72463cb65ec4ab5581856c2e4",
+      "FileSha256": "60c0b6c740c791f5d9c1b7d688aa4e6719b93c8f4e7c4b7919ab86ad78b74068",
+      "ExcludedPause100ns": 0
+    },
+    {
+      "ChunkId": "mic-1-000001",
+      "SegmentId": "mic-1",
+      "SourceId": "mic",
+      "Path": "sources/mic/mic-1-000001.wav",
+      "Format": {
+        "SampleRate": 8000,
+        "Channels": 1,
+        "BitsPerSample": 16,
+        "IsFloat": false,
+        "BlockAlign": 2,
+        "ChannelMask": 0
+      },
+      "FrameCount": 80,
+      "PcmBytes": 160,
+      "DataOffsetBytes": 44,
+      "PcmSha256": "b393978842a0fa3d3e1470196f098f473f9678e72463cb65ec4ab5581856c2e4",
+      "FileSha256": "60c0b6c740c791f5d9c1b7d688aa4e6719b93c8f4e7c4b7919ab86ad78b74068",
+      "ExcludedPause100ns": 0
+    },
+    {
+      "ChunkId": "remote-2-000001",
+      "SegmentId": "remote-2",
+      "SourceId": "remote",
+      "Path": "sources/remote/remote-2-000001.wav",
+      "Format": {
+        "SampleRate": 8000,
+        "Channels": 1,
+        "BitsPerSample": 16,
+        "IsFloat": false,
+        "BlockAlign": 2,
+        "ChannelMask": 0
+      },
+      "FrameCount": 80,
+      "PcmBytes": 160,
+      "DataOffsetBytes": 44,
+      "PcmSha256": "b393978842a0fa3d3e1470196f098f473f9678e72463cb65ec4ab5581856c2e4",
+      "FileSha256": "60c0b6c740c791f5d9c1b7d688aa4e6719b93c8f4e7c4b7919ab86ad78b74068",
+      "ExcludedPause100ns": 1000000
+    },
+    {
+      "ChunkId": "mic-2-000001",
+      "SegmentId": "mic-2",
+      "SourceId": "mic",
+      "Path": "sources/mic/mic-2-000001.wav",
+      "Format": {
+        "SampleRate": 8000,
+        "Channels": 1,
+        "BitsPerSample": 16,
+        "IsFloat": false,
+        "BlockAlign": 2,
+        "ChannelMask": 0
+      },
+      "FrameCount": 0,
+      "PcmBytes": 0,
+      "DataOffsetBytes": 44,
+      "PcmSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "FileSha256": "4f8734c5e13ac599e168cf247a51c1dd0758537ce00bf16d7fed1a3d14d07041",
+      "ExcludedPause100ns": 1000000
+    }
+  ]
+}

@@ -18,7 +18,7 @@ internal static class SqliteTranscriptSearch
           tokenize='trigram case_sensitive 1');
         """;
 
-    internal static IReadOnlyList<TranscriptSearchHit> Search(string meetingDirectory, string query,
+    internal static IReadOnlyList<(TranscriptRevision Revision, TranscriptSegment Segment)> Search(string meetingDirectory, string query,
         CancellationToken cancellationToken)
     {
         string meeting = TranscriptFiles.Meeting(meetingDirectory);
@@ -45,7 +45,7 @@ internal static class SqliteTranscriptSearch
                 ? "SELECT s.revision_id,s.segment_id FROM segments_fts JOIN segments s ON s.id=segments_fts.rowid WHERE segments_fts MATCH $query ORDER BY s.revision_order,s.segment_order LIMIT 5000"
                 : "SELECT revision_id,segment_id FROM segments WHERE instr(folded,$query)>0 ORDER BY revision_order,segment_order LIMIT 5000";
             command.Parameters.AddWithValue("$query", trigram ? "\"" + folded.Replace("\"", "\"\"") + "\"" : folded);
-            using var reader = command.ExecuteReader(); var hits = new List<TranscriptSearchHit>();
+            using var reader = command.ExecuteReader(); var hits = new List<(TranscriptRevision, TranscriptSegment)>();
             var seen = new HashSet<(string, string)>();
             while (reader.Read())
             {
@@ -55,11 +55,10 @@ internal static class SqliteTranscriptSearch
                 var (revision, segment) = item;
                 if (!segment.Text.Contains(query, StringComparison.OrdinalIgnoreCase) || !seen.Add((revisionId, segmentId)))
                     throw new SqliteDerivedCache.RebuildRequiredException();
-                hits.Add(new(revision.RevisionId, segment.SegmentId, segment.StartMs, segment.EndMs,
-                    segment.Text, segment.SpeakerLabel, revision.ParentRevisionId is not null));
+                hits.Add(item);
             }
             reader.Close(); cancellationToken.ThrowIfCancellationRequested(); transaction.Commit();
-            return (IReadOnlyList<TranscriptSearchHit>)hits;
+            return hits;
         });
     }
 

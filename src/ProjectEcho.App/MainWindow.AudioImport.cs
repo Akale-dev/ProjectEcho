@@ -114,6 +114,7 @@ public partial class MainWindow
         if (!SessionRules.CanStart(state) || WindowCloseRequested || exportBusy || TextWorkActive || recoveryBusy)
             throw new InvalidOperationException(UiText.T("请等待当前录音保存或文件任务结束后再导入。"));
         exportBusy = true;
+        activeProcessingLogCategory = "import";
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         exportCancellation = cancellation;
         string targetRoot = RecordingsRoot;
@@ -126,6 +127,8 @@ public partial class MainWindow
             var result = await Task.Run(() => AudioImportService.Import(sourcePath, targetRoot, cancellation.Token, title), cancellation.Token);
             snapshotWhisperDefaults(result.MeetingDirectory);
             renderedMeetings[result.MeetingDirectory] = result.Mix;
+            SetMeetingExportStatus(result.MeetingDirectory,
+                UiText.T("外部录音已导入；回放时间从文件 0 秒开始。\n") + string.Join(Environment.NewLine, result.Mix.Warnings), persist: true);
             if (!WindowCloseRequested && SessionRules.CanStart(state))
             {
                 RefreshRecovery_Click(this, new RoutedEventArgs());
@@ -136,8 +139,6 @@ public partial class MainWindow
                     RecoveryBox.SelectedItem = entries.FirstOrDefault(x => x.Path == result.MeetingDirectory);
             }
             RecoveryStatus.Text = UiText.F($"录音导入完成：{result.Mix.DurationUs / 1_000_000d:F3} 秒。原件副本和完整回放已校验。\n可前往“转写与字幕”导入字幕或运行本地识别。");
-            SetMeetingExportStatus(result.MeetingDirectory,
-                UiText.T("外部录音已导入；回放时间从文件 0 秒开始。\n") + string.Join(Environment.NewLine, result.Mix.Warnings), persist: true);
             return result;
         }
         finally

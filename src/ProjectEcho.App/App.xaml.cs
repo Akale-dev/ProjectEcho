@@ -10,11 +10,22 @@ public partial class App : Application
     private bool activationPending;
     private bool isolatedSmokeSession;
     private bool reportingDispatcherFailure;
+    internal Exception? ExpectedSmokeDispatcherError { get; set; }
+    private bool smokeDispatcherFailed;
 
     public App()
     {
         DispatcherUnhandledException += (_, e) =>
         {
+            if (isolatedSmokeSession && !ReferenceEquals(e.Exception, ExpectedSmokeDispatcherError))
+            {
+                smokeDispatcherFailed = true;
+                e.Handled = true;
+                System.Diagnostics.Trace.TraceError("Smoke dispatcher failure: {0}", e.Exception.GetType().Name);
+                if (MainWindow is ProjectEcho.App.MainWindow smokeWindow) smokeWindow.ReportDispatcherFailure(e.Exception);
+                ShutdownForStartup(1);
+                return;
+            }
             if (reportingDispatcherFailure || e.Exception is OutOfMemoryException or AccessViolationException or StackOverflowException ||
                 Dispatcher.HasShutdownStarted || MainWindow is not ProjectEcho.App.MainWindow window) return;
             reportingDispatcherFailure = true;
@@ -37,7 +48,7 @@ public partial class App : Application
     {
         if (isolatedSmokeSession && MainWindow is ProjectEcho.App.MainWindow testWindow)
             testWindow.PrepareTranscriptDraftSmokeShutdown();
-        Shutdown(exitCode);
+        Shutdown(smokeDispatcherFailed ? 1 : exitCode);
     }
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {

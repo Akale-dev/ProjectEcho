@@ -5,6 +5,35 @@ using ProjectEcho.Export;
 
 internal static partial class M31ReviewTests
 {
+    private static void OriginalV1Writer(string output)
+    {
+        // Metadata produced by the published M3P writer. Recreate only its zero-filled PCM.
+        string fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "M1v1");
+        string source = Path.Combine(output, "v1-writer"), journal = Path.Combine(source, "journal");
+        Directory.CreateDirectory(journal);
+        File.Copy(Path.Combine(fixture, "meeting.json"), Path.Combine(source, "meeting.json"));
+        File.Copy(Path.Combine(fixture, "capture-index.fixture"), Path.Combine(journal, "capture-index.jsonl"));
+        File.WriteAllBytes(Path.Combine(journal, "events.jsonl"), []);
+        foreach (var track in new[] { "remote", "mic" })
+        {
+            string tracks = Path.Combine(source, "sources", track);
+            Directory.CreateDirectory(tracks);
+            foreach (int segment in new[] { 1, 2 })
+            {
+                using var wave = new WaveFileWriter(Path.Combine(tracks, $"{track}-{segment}-000001.wav"), new WaveFormat(8000, 16, 1));
+                if (track != "mic" || segment != 2) wave.Write(new byte[160]);
+            }
+        }
+        var read = M1Recovery.Read(source);
+        if (read.Issues.Count != 0 || read.Capture.Tracks.Count != 4 || read.Capture.Tracks.Sum(t => t.FrameCount) != 240 ||
+            read.Capture.Duration100ns != 200000 || !M1FailureProbes.CheckWatermarks(source, read).Pass)
+            throw new InvalidDataException("Unexpected legacy writer readback: " + string.Join(", ", read.Issues));
+        File.Delete(Path.Combine(source, "meeting.json")); // Simulate a previous release stopped after its checkpoint.
+        var recovered = M1Recovery.RecoverTo(source, Path.Combine(output, "v1-copy"));
+        var mix = M2ExportService.RenderMeeting(recovered.SessionDirectory, encoder: null);
+        if (mix.DurationUs != 20000 || mix.SourceStorageComplete) throw new InvalidDataException("Legacy recovery mix changed.");
+    }
+
     private static void CheckpointVersions(string output, bool large = false)
     {
         var folder = Path.Combine(output, "checkpoint-versions");
@@ -25,6 +54,8 @@ internal static partial class M31ReviewTests
         void Verify()
         {
             var result = M1Recovery.Read(folder);
+            if (!M1FailureProbes.CheckWatermarks(folder, result).Pass)
+                throw new InvalidDataException("Crash probe disagreed with the committed chunk watermarks.");
             if (!result.IsCleanEnd || result.Capture.Tracks.Sum(t => t.FrameCount) != count)
                 throw new InvalidDataException("Checkpoint lost stored frames: " + string.Join(", ", result.Issues));
         }
@@ -74,6 +105,12 @@ internal static partial class M31ReviewTests
         var mixed = M2ExportService.RenderMeeting(folder, encoder: null);
         if (mixed.DurationUs != 31000000 || !mixed.SourceStorageComplete) throw new InvalidDataException("Legacy mix changed.");
         if (large) return;
+        // Earlier elapsed-time meetings predate the optional pause mapping fields.
+        rows[0].AsObject().Remove("timelinePolicy");
+        foreach (var row in rows.Where(n => n["type"]!.ToString() == "segment")) row.AsObject().Remove("excludedPause100ns");
+        using (var file = File.Create(index))
+            for (int i = 0; i < rows.Count; i++) M1Storage.WriteLine(file, i, rows[i], true);
+        Verify();
         rows[^1]["chunks"] = new JsonArray();
         using (var file = File.Create(index))
             for (int i = 0; i < rows.Count; i++) M1Storage.WriteLine(file, i, rows[i], true);

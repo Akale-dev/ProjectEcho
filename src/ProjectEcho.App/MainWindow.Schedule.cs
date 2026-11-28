@@ -27,8 +27,19 @@ public partial class MainWindow
     private string? immediateMicrophoneId;
     // The title the app wrote into the title box itself; anything else was typed by the user.
     private string autoTitle = "";
+    // A scheduled recording runs unattended, so it ends by itself after five quiet minutes unless the user chooses otherwise.
+    private static readonly RecordingAutoStopOptions ScheduledAutoStopDefault = new(true, 5);
+    // The auto-end setting of an immediate start. It comes back when scheduling is left or the scheduled recording is over.
+    private RecordingAutoStopOptions? autoStopBeforeSchedule;
 
     private void SetDefaultTitle() => TitleBox.Text = autoTitle = SessionDefaults.Title(DateTimeOffset.Now);
+
+    private void RestoreImmediateAutoStop()
+    {
+        if (autoStopBeforeSchedule is not { } before) return;
+        autoStopBeforeSchedule = null;
+        SetAutoStopSelection(before);
+    }
 
     private void InitializeSchedule()
     {
@@ -38,7 +49,13 @@ public partial class MainWindow
             if (StartModeBox.SelectedIndex == 1)
             {
                 if (reservation is null && !scheduleSaving)
+                {
                     immediateMicrophoneId = microphoneRequested ? (MicBox.SelectedItem as AudioDevice)?.Id : null;
+                    // Auto-end is switched on for scheduling; an auto-end the user had already switched on keeps its time.
+                    var current = AutoStopForCurrentSelection();
+                    autoStopBeforeSchedule = current;
+                    if (!current.Enabled) SetAutoStopSelection(ScheduledAutoStopDefault);
+                }
             }
             else if (!scheduleStarting)
             {
@@ -47,11 +64,12 @@ public partial class MainWindow
                 bool restore = immediateMicrophoneId is not null && (MicBox.SelectedItem as AudioDevice)?.Id == immediateMicrophoneId;
                 immediateMicrophoneId = null;
                 SetMicrophoneRequested(restore);
+                RestoreImmediateAutoStop();
             }
             UpdateControls();
         };
         ScheduleDateBox.SelectionChanged += (_, _) => UpdateScheduleTime();
-        foreach (var box in new[] { ScheduleDateText, ScheduleHourBox, ScheduleMinuteBox })
+        foreach (var box in new[] { ScheduleHourBox, ScheduleMinuteBox })
             box.TextChanged += (_, _) => UpdateScheduleTime();
         ScheduleIn15Button.Click += (_, _) => SetScheduleTime(scheduleNow().AddMinutes(15));
         ScheduleIn30Button.Click += (_, _) => SetScheduleTime(scheduleNow().AddMinutes(30));
@@ -85,6 +103,7 @@ public partial class MainWindow
                 ScheduleNotice(UiText.T("预约已错过。"));
                 return;
             }
+            autoStopBeforeSchedule = AutoStopForCurrentSelection();
             ShowArmedReservation(saved);
             ApplyReservedSelection(saved, saved.Root, saved.Output, saved.Microphone);
             if (HasDefaultTitle(saved)) autoTitle = saved.Title;
@@ -316,6 +335,7 @@ public partial class MainWindow
             {
                 string detail = StatusBox.Text;
                 ClearReservedSelection();
+                RestoreImmediateAutoStop();
                 if (HasDefaultTitle(saved)) SetDefaultTitle();
                 ScheduleNotice(UiText.T("预约录音未能开始。") + "\n" + detail);
             }
@@ -323,7 +343,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             if (ReferenceEquals(reservation, saved)) EndSchedule(edit: false);
-            else if (scheduleStarting && SessionRules.CanStart(state)) ClearReservedSelection();
+            else if (scheduleStarting && SessionRules.CanStart(state)) { ClearReservedSelection(); RestoreImmediateAutoStop(); }
             if (!WindowCloseRequested) ScheduleNotice(UiText.T("无法检查预约。") + "\n" + ex.Message);
         }
         finally { scheduleStarting = false; scheduleCheck.Release(); UpdateControls(); }

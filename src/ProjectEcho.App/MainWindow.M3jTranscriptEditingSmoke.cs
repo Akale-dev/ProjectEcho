@@ -169,6 +169,7 @@ public partial class MainWindow
             Need(!transcriptDrafts.Keys.Any(k => k.Directory == other) && CurrentTranscriptDraft?.HasChanges == true,
                 "Deleting one meeting orphaned its draft or removed a different meeting's draft.");
             string oldRoot = dataRoot, newRoot = Path.Combine(evidence, "next-draft-library");
+            Need(!SaveForSessionEnding(), "Windows session ending would discard an unsaved subtitle draft.");
             confirmDiscardTranscriptDraftsForSmoke = _ => false;
             ApplySelectedDataRoot(newRoot);
             Need(dataRoot == oldRoot && CurrentTranscriptDraft?.HasChanges == true, "Declining a root switch discarded drafts.");

@@ -97,6 +97,15 @@ public partial class MainWindow
             Need(view.RefreshButton.IsEnabled || !transcriptWork.IsCompleted, "A long ASR blocked the short-operation slot.");
             await transcriptWork.WaitAsync(TimeSpan.FromSeconds(5), token);
             Need(shortOperation && !background.IsCompleted, "Another meeting could not load its revisions during ASR.");
+            var shortGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            StartTranscriptWork(() => shortGate.Task);
+            try
+            {
+                view.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Need(transcriptCancellation?.IsCancellationRequested == true && recognitionCancellation?.IsCancellationRequested == false,
+                    "Cancelling the selected meeting's subtitle task cancelled another meeting's recognition.");
+            }
+            finally { shortGate.SetResult(); await transcriptWork; }
             view.StatusText.Text = "B status remains current";
         }
         finally { gate.TrySetResult(); }

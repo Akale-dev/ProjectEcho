@@ -21,6 +21,9 @@ internal static class M3SubtitleExportTests
         M3TranscriptTests.Need(File.ReadAllText(path).Contains("2 &lt; 3 &amp; &lt;b&gt; &amp;lt; &gt;"), "Unescaped WebVTT cue text.");
         var roundTrip = TranscriptService.Import(new(meeting, "entities", 1000, path, IsSynthetic: true));
         M3TranscriptTests.Need(roundTrip.Segments.Single().Text == text, "Reimport double-decoded or lost literal text.");
+        var entities = M3TranscriptTests.Input(output, "external.vtt", "WEBVTT\n\n00:00:00.100 --> 00:00:00.300\nA&nbsp;B&lrm;C&rlm;D&amp;nbsp;");
+        var external = TranscriptService.Import(new(meeting, "entities", 1000, entities, IsSynthetic: true));
+        M3TranscriptTests.Need(external.Segments.Single().Text == "A\u00a0B\u200eC\u200fD&nbsp;", "WebVTT entities did not decode exactly once.");
     }
 
     private static void RoundTrips(string root)

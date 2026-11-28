@@ -268,14 +268,17 @@ public partial class MainWindow
         {
             if (!File.Exists(Path.Combine(directory, "meeting.json")))
             {
-                AppDialog.Inform(this, UiText.T("录音尚未完成保存"), UiText.T(RecoveryMixNotice));
+                if (AppDialog.Confirm(this, UiText.T("录音尚未完成保存"), UiText.T(RecoveryMixNotice),
+                        UiText.T("创建恢复副本"), UiText.T("返回"), confirmIsDefault: false) &&
+                    selectedMeetingDirectory == directory && RecoverButton.IsEnabled)
+                    Recover_Click(sender, e);
                 return;
             }
             savedMixCancellation?.Cancel(); QueueMix(directory);
         }
     }
 
-    private const string RecoveryMixNotice = "请先在会议详情中创建恢复副本，再打开副本生成混音。";
+    private const string RecoveryMixNotice = "可在“资料与日志”中创建恢复副本，再打开副本生成混音。";
 
     private static string? SelectListeningPath(FullMixResult? mix)
     {

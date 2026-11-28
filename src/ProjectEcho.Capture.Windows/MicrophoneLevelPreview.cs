@@ -13,7 +13,7 @@ internal sealed record MicrophonePreviewState(AudioLevelPreviewReading Reading, 
 internal sealed class MicrophoneLevelPreview : IAsyncDisposable
 {
     private readonly Func<IPreparedRecordingSource> prepare;
-    private readonly TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly PreviewRelease release = new();
     private readonly CancellationTokenRegistration cancellationRegistration;
     private int stopRequested;
     // Atomic lifecycle gate: 0=pending, 1=Start already authorized, 2=cancelled
@@ -46,7 +46,8 @@ internal sealed class MicrophoneLevelPreview : IAsyncDisposable
     {
         IPreparedRecordingSource? prepared = null;
         IRecordingAudioSource? source = null;
-        Exception? failure = null, cleanupFailure = null;
+        Exception? failure = null;
+        bool readDeviceInvalidated = false;
         bool started = false;
         try
         {
@@ -69,7 +70,10 @@ internal sealed class MicrophoneLevelPreview : IAsyncDisposable
                 bool readAny = false;
                 while (!Stopped)
                 {
-                    var packet = source.Read(epoch, null);
+                    RecordingBlock? packet;
+                    try { packet = source.Read(epoch, null); }
+                    catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == RecordingSession.DeviceInvalidatedHResult)
+                    { readDeviceInvalidated = true; throw; }
                     if (packet is null) break;
                     try
                     {
@@ -90,26 +94,20 @@ internal sealed class MicrophoneLevelPreview : IAsyncDisposable
         catch (Exception ex) { failure = ex; }
         finally
         {
-            if (started)
+            release.FinishOnOwner(() =>
             {
-                try { source!.Stop(); }
-                catch (Exception ex) { cleanupFailure = ex; }
-            }
-            try { source?.Dispose(); }
-            catch (Exception ex) { cleanupFailure ??= ex; }
-            try { prepared?.Dispose(); }
-            catch (Exception ex) { cleanupFailure ??= ex; }
-            cancellationRegistration.Dispose();
-            if (cleanupFailure is not null)
-            {
-                Publish(Failed(cleanupFailure), started); // Do not claim mic-off when release is unconfirmed.
-                finished.TrySetException(cleanupFailure);
-            }
-            else
-            {
+                if (started)
+                {
+                    try { source!.Stop(); }
+                    catch (System.Runtime.InteropServices.COMException ex) when (readDeviceInvalidated &&
+                        ex.HResult == RecordingSession.DeviceInvalidatedHResult) { }
+                    started = false;
+                }
+                source?.Dispose(); source = null;
+                prepared?.Dispose(); prepared = null;
+                cancellationRegistration.Dispose();
                 Publish(failure is null ? AudioLevelPreviewReading.NotSelected : Failed(failure), false);
-                finished.TrySetResult();
-            }
+            }, ex => Publish(Failed(ex), source is not null));
         }
     }
 
@@ -142,8 +140,9 @@ internal sealed class MicrophoneLevelPreview : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
+        var completion = release.Request();
         RequestStop();
-        return new ValueTask(finished.Task);
+        return new ValueTask(completion);
     }
     internal void RequestStop()
     {

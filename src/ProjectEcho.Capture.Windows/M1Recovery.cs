@@ -400,8 +400,11 @@ public static class M1Recovery
             {
                 input.Position = info.DataOffset; long left = checked(track.FrameCount * track.Format.BlockAlign); var buffer = new byte[65536];
                 while (left != 0) { int count = input.Read(buffer, 0, (int)Math.Min(left, buffer.Length)); if (count == 0) throw new EndOfStreamException(); output.Writer.Write(buffer, 0, count); left -= count; }
-                output.Writer.Flush(); output.Stream.Flush(true);
             }
+            // WaveFileWriter finalizes the RIFF sizes on disposal. Flush that final header
+            // before exposing the chunk and later publishing the recovery manifest.
+            using (var committed = File.Open(destination + ".partial", FileMode.Open, FileAccess.Write, FileShare.None))
+                committed.Flush(flushToDisk: true);
             File.Move(destination + ".partial", destination, false);
             long pcmBytes = checked(track.FrameCount * track.Format.BlockAlign);
             var verified = recovered.VerifiedChunks[track.WavePath];

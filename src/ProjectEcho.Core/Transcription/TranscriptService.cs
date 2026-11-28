@@ -137,7 +137,13 @@ public static class TranscriptService
         using var raw = TranscriptFiles.ReadLock(original);
         if (raw.Length > TranscriptFiles.MaximumFileBytes || TranscriptFiles.Hash(raw, cancellationToken) != revision.OriginalSha256)
             throw new InvalidDataException("原始转写 SHA-256 不一致；请保留现场检查损坏，不覆盖原稿。");
-        if (forSearch) SearchRevisionCache.Remember(paths[0], stamp, LocalFileStamp.Read(raw), revision);
+        if (forSearch)
+        {
+            revision = revision with { Segments = Array.AsReadOnly(revision.Segments.ToArray()),
+                SourceTimeMapping = Array.AsReadOnly(revision.SourceTimeMapping.ToArray()),
+                Warnings = Array.AsReadOnly(revision.Warnings.ToArray()) };
+            SearchRevisionCache.Remember(paths[0], stamp, LocalFileStamp.Read(raw), revision);
+        }
         return revision;
     }
 
@@ -168,6 +174,12 @@ public static class TranscriptService
 
     public static IReadOnlyList<TranscriptSearchHit> Search(string meetingDirectory, string query,
         CancellationToken cancellationToken = default)
+        => SearchSegments(meetingDirectory, query, cancellationToken).Select(hit => new TranscriptSearchHit(
+            hit.Revision.RevisionId, hit.Segment.SegmentId, hit.Segment.StartMs, hit.Segment.EndMs,
+            hit.Segment.Text, hit.Segment.SpeakerLabel, hit.Revision.ParentRevisionId is not null)).ToArray();
+
+    public static IReadOnlyList<(TranscriptRevision Revision, TranscriptSegment Segment)> SearchSegments(
+        string meetingDirectory, string query, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return [];
         if (query.Length > 1000) throw new ArgumentException("搜索词不能超过 1000 字符。", nameof(query));
