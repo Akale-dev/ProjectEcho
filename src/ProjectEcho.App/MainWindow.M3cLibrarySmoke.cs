@@ -58,7 +58,7 @@ public partial class MainWindow
             throw new InvalidDataException("Project filter was not applied.");
         libraryQuery = new(); RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         SelectMeeting(first, loadSavedMix: false);
-        FiledTitleBox.Text = "原文不随界面语言改变"; FiledProjectBox.Text = "Mixed 项目";
+        FiledTitleBox.Text = "原文不随界面语言改变"; SetFiledProject("Mixed 项目");
         FileMeeting_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         var stored = File.ReadAllBytes(Path.Combine(first, "filing.json"));
         FiledTitleBox.Text = "未保存编辑";

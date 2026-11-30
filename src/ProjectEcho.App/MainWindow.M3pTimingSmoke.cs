@@ -138,7 +138,7 @@ public partial class MainWindow
             SaveLayoutImage(evidence, "long-error-selected.png", 1, images);
             Need(hashes.All(p => CloseFixtureHash(p.Key) == p.Value) && host is null && !microphoneEnabled &&
                 player.Source is null && pendingTranscriptSeek is null, "Navigation changed originals or started audio.");
-            return new { Status = "PASS", Version = "M3.1 Lite", SourceMode = "SYNTHETIC FILES / NO CAPTURE",
+            return new { Status = "PASS", Version = VersionLabel, SourceMode = "SYNTHETIC FILES / NO CAPTURE",
                 Highlight = "#FFFFE1E1", ErrorNavigationWraps = true, ExportPromptSelectsFirst = true, DraftsPreserved = true,
                 CorrectedSrtAndVtt = true, SearchRevealsHiddenErrors = true, CrossMeetingSearch = true, LongTranscriptCues = 5000,
                 LateErrorIndex = 4800, Virtualized = true, OriginalHashesUnchanged = true, DialogMessagesIntercepted = prompts,

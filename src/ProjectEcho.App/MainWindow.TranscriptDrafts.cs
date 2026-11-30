@@ -11,22 +11,44 @@ public partial class MainWindow
     private bool loadingTranscriptEditor;
     private Action<string>? reviewErrorForSmoke;
 
-    private void ReportReviewError(string message)
+    // The review page has no status line, so what it must say comes as a notice; the heading says what happened.
+    private void ReportReviewError(string message, string? heading = null)
     {
         if (WindowCloseRequested || MainTabs.SelectedIndex != 1 || MeetingTabs.SelectedIndex != 3 ||
             transcriptionView?.WorkspaceTabs.SelectedIndex != 1) return;
         if (reviewErrorForSmoke is { } report) report(message);
-        else if (!isolatedTestWindow) AppDialog.Inform(this, UiText.T("字幕操作未完成"), message);
+        else if (!isolatedTestWindow) AppDialog.Inform(this, heading ?? UiText.T("字幕操作未完成"), message);
     }
     // Only the synthetic WPF harness supplies this; production always shows the dialog.
     private Func<int, bool>? confirmDiscardTranscriptDraftsForSmoke;
 
     internal void PrepareTranscriptDraftSmokeShutdown() => confirmDiscardTranscriptDraftsForSmoke = _ => true;
 
+    // Revision objects already found to hold the same text as their draft's base (search rows use their own copies).
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TranscriptRevision, TranscriptRevisionDraft> draftBases = new();
+
     private TranscriptRevisionDraft DraftFor(string directory, TranscriptRevision revision)
     {
         var key = (directory, revision.RevisionId);
         if (!transcriptDrafts.TryGetValue(key, out var draft)) transcriptDrafts.Add(key, draft = new(revision));
+        else if (!ReferenceEquals(draft.Parent, revision) && !(draftBases.TryGetValue(revision, out var known) && ReferenceEquals(known, draft)))
+        {
+            // "Save subtitles" rewrites a revision under the same ID. A draft begun on the earlier text moves its
+            // unsaved edits onto the text shown now, so edits are never applied to segments that no longer exist.
+            if (!ReferenceEquals(draft.Parent.Segments, revision.Segments) && !draft.Parent.Segments.SequenceEqual(revision.Segments))
+            {
+                transcriptDrafts[key] = draft = draft.RebaseOnto(revision);
+                // Only fields changed on both sides keep the user's value; say so once, after the list is shown.
+                if (draft.ConflictedSegmentCount is > 0 and var conflicts)
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        string message = UiText.F($"有 {conflicts} 条字幕在别处也改过同一处，已保留你的修改；可用“撤销修改”恢复为已保存的内容。");
+                        if (transcriptionView is { } view) view.StatusText.Text = message;
+                        ReportReviewError(message, UiText.T("字幕已在别处修改"));
+                    });
+            }
+            else draftBases.AddOrUpdate(revision, draft);
+        }
         return draft;
     }
 
@@ -112,9 +134,8 @@ public partial class MainWindow
             view.StartTimestampBox.ToolTip = view.EndTimestampBox.ToolTip = message + "\n" + hint;
         }
         int currentCount = CurrentTranscriptDraft?.ChangedSegmentCount ?? 0;
-        view.SaveRevisionButton.ToolTip = currentCount > 0
-            ? UiText.F($"本版本 {currentCount} 段未保存；点击“保存修订”一次保存全部修改，之后可导出。")
-            : UiText.T("文字和时间修改暂存在内存；点击“保存修订”才创建新版本。");
+        view.SaveSubtitleButton.ToolTip = currentCount > 0 ? UiText.F($"{currentCount} 段修改未保存") : UiText.T("没有未保存的修改");
+        view.SaveRevisionButton.ToolTip = UiText.T("以新名称另存一份字幕");
     }
     private bool ConfirmDiscardTranscriptDrafts()
     {

@@ -14,8 +14,12 @@ namespace ProjectEcho.App;
 internal sealed class AppDialog : Window
 {
     private bool confirmed;
+    private TextBox? input;
+    private TextBlock? inputError;
+    private Func<string, string?>? validate;
 
-    private AppDialog(Window? owner, string heading, string? detail, string confirmText, string? cancelText, bool destructive, bool confirmIsDefault)
+    private AppDialog(Window? owner, string heading, string? detail, string confirmText, string? cancelText, bool destructive, bool confirmIsDefault,
+        (string Label, string Text, Func<string, string?> Validate)? prompt = null)
     {
         Title = heading; AutomationProperties.SetName(this, heading);
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
@@ -49,10 +53,24 @@ internal sealed class AppDialog : Window
             });
         }
 
+        if (prompt is { } field)
+        {
+            // A name field: the typed text is checked when confirming; a problem shows under the field and the sheet stays.
+            var label = new TextBlock { Text = field.Label, FontSize = 12, Margin = new Thickness(0, 14, 0, 5) };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+            input = new TextBox { Text = field.Text, MaxLength = 200 };
+            AutomationProperties.SetName(input, field.Label);
+            inputError = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+            inputError.SetResourceReference(TextBlock.ForegroundProperty, "DangerTextBrush");
+            input.TextChanged += (_, _) => inputError.Visibility = Visibility.Collapsed;
+            validate = field.Validate;
+            body.Children.Add(label); body.Children.Add(input); body.Children.Add(inputError);
+        }
+
         // Enter goes to the safe choice: never to a destructive confirmation, and only to the confirming
         // button when the caller says so.
         var confirm = ActionButton(confirmText);
-        confirm.Click += (_, _) => { confirmed = true; Close(); };
+        confirm.Click += (_, _) => { if (TryAcceptInput()) { confirmed = true; Close(); } };
         var actions = new Grid { Margin = new Thickness(0, 18, 0, 0) };
         Button initial = confirm;
         if (cancelText is null)
@@ -86,7 +104,34 @@ internal sealed class AppDialog : Window
         var root = new Grid();
         root.Children.Add(card);
         Content = root;
-        Loaded += (_, _) => initial.Focus();
+        Loaded += (_, _) =>
+        {
+            if (input is { } box) { box.Focus(); box.SelectAll(); }
+            else initial.Focus();
+        };
+    }
+
+    /// <summary>The trimmed text of a name field, or null while the field is missing or its check fails.</summary>
+    private bool TryAcceptInput()
+    {
+        if (input is null || validate is null) return true;
+        string? problem = validate(input.Text.Trim());
+        if (problem is null) return true;
+        inputError!.Text = problem; inputError.Visibility = Visibility.Visible;
+        input.Focus(); input.SelectAll();
+        return false;
+    }
+
+    /// <summary>
+    /// Name sheet: one text field under the statement. Returns the trimmed text once <paramref name="validate"/> accepts it
+    /// (it returns null for a good name, otherwise the message to show), or null when cancelled.
+    /// </summary>
+    public static string? Prompt(Window? owner, string heading, string label, string text, string confirmText, string cancelText,
+        Func<string, string?> validate)
+    {
+        var dialog = new AppDialog(owner, heading, null, confirmText, cancelText, false, true, (label, text, validate));
+        dialog.ShowDialog();
+        return dialog.confirmed ? dialog.input!.Text.Trim() : null;
     }
 
     private static Button ActionButton(string text) => new()
@@ -120,4 +165,13 @@ internal sealed class AppDialog : Window
     /// <summary>Unshown instance for design screenshots only.</summary>
     internal static Window Preview(Window owner, string heading, string? detail, string confirmText, string? cancelText, bool destructive,
         bool confirmIsDefault = true) => new AppDialog(owner, heading, detail, confirmText, cancelText, destructive, confirmIsDefault);
+
+    /// <summary>Unshown name sheet for design screenshots and the WPF checks; <paramref name="problem"/> is shown as if entered.</summary>
+    internal static Window PreviewPrompt(Window owner, string heading, string label, string text, string confirmText, string cancelText,
+        string? problem = null)
+    {
+        var dialog = new AppDialog(owner, heading, null, confirmText, cancelText, false, true, (label, text, _ => problem));
+        if (problem is not null) dialog.Loaded += (_, _) => dialog.TryAcceptInput();
+        return dialog;
+    }
 }

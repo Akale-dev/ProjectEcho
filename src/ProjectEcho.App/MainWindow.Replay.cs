@@ -309,7 +309,7 @@ public partial class MainWindow
             ? selected.Revision.RevisionId : null;
         replayLoadGeneration++;
         replayMeetingDirectory = directory;
-        var rows = revisions.OrderByDescending(revision => revision.ImportedAt).Select(revision => new RevisionRow(revision)).ToArray();
+        var rows = RevisionRows(revisions);
         updatingReplay = true;
         ReplayRevisionBox.ItemsSource = rows;
         // Prefer a timed version for listening if the latest import is untimed.
@@ -338,7 +338,7 @@ public partial class MainWindow
                 .OrderBy(segment => segment.StartMs).Select(segment => new TranscriptRow(directory, row.Revision, segment, UiText.T("本场"))).ToArray();
             ReplaySegmentsBox.ItemsSource = segments;
             ReplayStatusText.Text = segments.Length == 0 ? UiText.T("本版文字没有时间戳，不会猜测字幕位置。可切换带时间的版本。")
-                : UiText.F($"{segments.Length} 条字幕 · {row.Revision.Provider} · 点击字幕跳转，字幕时间以本场录音为准。");
+                : UiText.F($"{segments.Length} 条字幕 · {row.Name} · 点击字幕跳转，字幕时间以本场录音为准。");
             int untimed = row.Revision.Segments.Count(segment => segment.StartMs is null);
             if (untimed > 0) ReplayStatusText.Text += UiText.F($" 另有 {untimed} 段无时间文字，已保留在转写全文中。");
         }
@@ -346,11 +346,19 @@ public partial class MainWindow
         UpdateReplayControls();
     }
 
+    private RowClickGuard? replayClicks;
+    private RowClickGuard ReplayClicks => replayClicks ??= new(ReplaySegmentsBox);
+    private void ReplaySegment_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) => ReplayClicks.Pressed(sender, e);
+    private void ReplaySegment_MouseLeftButtonDownHandled(object sender, MouseButtonEventArgs e) => ReplayClicks.PressHandled(sender, e);
+    private void ReplaySegment_RequestBringIntoView(object sender, RequestBringIntoViewEventArgs e) => ReplayClicks.BringIntoView(sender, e);
+
     private void ReplaySegment_Click(object sender, MouseButtonEventArgs e)
     {
-        if (sender is not ListBoxItem { IsEnabled: true, DataContext: TranscriptRow row }) return;
+        if (sender is not ListBoxItem { IsEnabled: true }) return;
+        if (ReplayClicks.Released(sender, e) is not TranscriptRow row) return;
         ReplaySegmentsBox.SelectedItem = row;
         SeekTranscriptRow(row);
+        ReplayClicks.Reveal(row);
         e.Handled = true;
     }
 

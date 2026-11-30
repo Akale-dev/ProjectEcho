@@ -28,6 +28,52 @@ public sealed class TranscriptRevisionDraft(TranscriptRevision parent)
     /// <summary>Drops the unsaved edit of one segment. The parent revision and other edits are untouched.</summary>
     public bool Revert(TranscriptSegment segment) => edits.Remove(segment.SegmentId);
 
+    /// <summary>
+    /// After <see cref="RebaseOnto"/>: segments whose text, start or end the user changed here while the saved version
+    /// changed the same field to something else. The user's value is kept; the saved one is what "undo" restores.
+    /// </summary>
+    public int ConflictedSegmentCount { get; private set; }
+
+    /// <summary>
+    /// The same unsaved edits on another version of this revision, for example after it was saved in place.
+    /// Matched by segment and merged field by field: text, start and end that the user changed keep the user's value;
+    /// fields the user left alone take the saved version's value, so a change saved elsewhere is never reverted.
+    /// </summary>
+    public TranscriptRevisionDraft RebaseOnto(TranscriptRevision parent)
+    {
+        var result = new TranscriptRevisionDraft(parent);
+        var before = Parent.Segments.ToDictionary(segment => segment.SegmentId, StringComparer.Ordinal);
+        int conflicts = 0;
+        foreach (var saved in parent.Segments)
+        {
+            if (!edits.TryGetValue(saved.SegmentId, out var input)) continue;
+            if (!before.TryGetValue(saved.SegmentId, out var started)) { result.Set(saved, input.Text, input.Start, input.End); continue; }
+            bool conflict = false;
+            string text = Merge(input.Text != started.Text, saved.Text != started.Text, input.Text, saved.Text, input.Text == saved.Text, ref conflict);
+            string start = MergeTime(input.Start, started.StartMs, saved.StartMs, ref conflict);
+            string end = MergeTime(input.End, started.EndMs, saved.EndMs, ref conflict);
+            result.Set(saved, text, start, end);
+            if (conflict && result.IsEdited(saved)) conflicts++;
+        }
+        result.ConflictedSegmentCount = conflicts;
+        return result;
+    }
+
+    private static string Merge(bool userChanged, bool savedChanged, string user, string saved, bool same, ref bool conflict)
+    {
+        if (!userChanged) return saved;
+        if (savedChanged && !same) conflict = true;
+        return user;
+    }
+
+    // A time the user did not touch reads back as the value the edit started from (incomplete input counts as touched).
+    private static string MergeTime(string user, long? started, long? saved, ref bool conflict)
+    {
+        bool parsed = TryParseTimestamp(user, out long? value);
+        bool userChanged = !parsed || value != started;
+        return Merge(userChanged, saved != started, user, FormatTimestamp(saved), parsed && value == saved, ref conflict);
+    }
+
     public bool TryGetSegment(TranscriptSegment segment, out TranscriptSegment updated, out string? error)
         => TryApply(segment, InputFor(segment), out updated, out error);
 

@@ -8,8 +8,25 @@ namespace ProjectEcho.Core.Library;
 internal static class SqliteDerivedCache
 {
     private static readonly ConcurrentDictionary<string, object> Gates = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The database file itself and the journal files SQLite keeps beside it.</summary>
+    internal static readonly string[] FileSuffixes = ["", "-journal", "-wal", "-shm"];
+    private const string SetAsideMarker = ".rebuild-";
 
     internal static object Gate(string path) => Gates.GetOrAdd(Path.GetFullPath(path), _ => new object());
+
+    /// <summary>
+    /// The files <see cref="Use"/> set aside from the cache at <paramref name="path"/> before rebuilding it, recognised by
+    /// the full name it gives them: the cache's name, ".rebuild-", 32 hexadecimal digits and a SQLite suffix. Any other
+    /// file beside the cache, even one whose name starts the same way, is not one of them.
+    /// </summary>
+    internal static IEnumerable<string> SetAsideFiles(string path)
+    {
+        string folder = Path.GetDirectoryName(path)!, name = Path.GetFileName(path) + SetAsideMarker;
+        if (!Directory.Exists(folder)) return [];
+        var setAside = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(name) +
+            "[0-9a-f]{32}(-journal|-wal|-shm)?\\z", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return Directory.EnumerateFiles(folder, name + "*").Where(file => setAside.IsMatch(Path.GetFileName(file))).ToArray();
+    }
 
     internal static T Use<T>(string path, int version, string schema, Func<SqliteConnection, T> action)
     {
@@ -22,8 +39,9 @@ internal static class SqliteDerivedCache
             catch (Exception ex) when (NeedsRebuild(ex))
             {
                 // A damaged/old cache is evidence, not an original. Preserve it and rebuild once.
-                string backup = path + ".rebuild-" + Guid.NewGuid().ToString("N");
-                foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
+                // Named as SetAsideFiles recognises it.
+                string backup = path + SetAsideMarker + Guid.NewGuid().ToString("N");
+                foreach (string suffix in FileSuffixes)
                 {
                     string source = path + suffix;
                     TranscriptFiles.NoReparse(source);
@@ -73,7 +91,7 @@ internal static class SqliteDerivedCache
 
     private static void ValidateSidecars(string path)
     {
-        foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" }) TranscriptFiles.NoReparse(path + suffix);
+        foreach (string suffix in FileSuffixes) TranscriptFiles.NoReparse(path + suffix);
     }
 
     internal static void Execute(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)

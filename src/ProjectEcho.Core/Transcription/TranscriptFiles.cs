@@ -72,10 +72,19 @@ internal static class TranscriptFiles
     internal static string Decode(byte[] bytes)
     {
         // Strict UTF-8 (optional BOM) or BOM-marked UTF-16; never silently replace invalid bytes.
-        if (bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xfe })) return new UnicodeEncoding(false, true, true).GetString(bytes, 2, bytes.Length - 2);
-        if (bytes.AsSpan().StartsWith(new byte[] { 0xfe, 0xff })) return new UnicodeEncoding(true, true, true).GetString(bytes, 2, bytes.Length - 2);
-        int skip = bytes.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0;
-        string text = new UTF8Encoding(false, true).GetString(bytes, skip, bytes.Length - skip);
+        string text;
+        try
+        {
+            if (bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xfe })) text = new UnicodeEncoding(false, true, true).GetString(bytes, 2, bytes.Length - 2);
+            else if (bytes.AsSpan().StartsWith(new byte[] { 0xfe, 0xff })) text = new UnicodeEncoding(true, true, true).GetString(bytes, 2, bytes.Length - 2);
+            else
+            {
+                int skip = bytes.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0;
+                text = new UTF8Encoding(false, true).GetString(bytes, skip, bytes.Length - skip);
+            }
+        }
+        // Bytes that are not text in these encodings make the file unreadable data, reported like any other.
+        catch (DecoderFallbackException ex) { throw new InvalidDataException("文字编码无法识别；只接受 UTF-8 或带 BOM 的 UTF-16。", ex); }
         if (text.Contains('\0')) throw new InvalidDataException("文本包含 NUL，不能作为转写导入。");
         return text;
     }

@@ -65,6 +65,8 @@ public partial class MainWindow : Window
         if (enumerateSourcesOnLoad) RestoreAppearance();
         dataRoot = InitializeDataRoot(enumerateSourcesOnLoad, dataRootPreferencePathOverride);
         InitializeTranscription();
+        InitializeProjectChoices();
+        ApplicationVersionText.Text = VersionLabel;
         MeetingTabs.SelectedIndex = 3; // A meeting opens on listen and review.
         InitializeReplay();
         InitializeRecordingValidation();

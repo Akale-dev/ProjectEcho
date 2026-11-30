@@ -95,7 +95,7 @@ public partial class MainWindow
             selectedFilingBaseline = filing;
             var draft = filingDrafts.GetValueOrDefault(selectedMeetingDirectory, filing);
             FiledTitleBox.Text = draft.Title;
-            FiledProjectBox.Text = draft.Project;
+            SetFiledProject(draft.Project);
             FiledNotesBox.Text = draft.Notes;
             var entry = ReadMeetingListEntry(selectedMeetingDirectory);
             selectedDurationDirectory = selectedMeetingDirectory;
@@ -426,7 +426,7 @@ public partial class MainWindow
             // The visible meeting can be the newly saved session while the history
             // picker still highlights an older meeting. File exactly what is shown.
             string directory = ValidateRecordingDirectory(selectedDirectory);
-            string title = FiledTitleBox.Text.Trim(), project = FiledProjectBox.Text.Trim(), notes = FiledNotesBox.Text.Trim();
+            string title = FiledTitleBox.Text.Trim(), project = FiledProject.Trim(), notes = FiledNotesBox.Text.Trim();
             if (title.Length is < 1 or > 200 || project.Length > 100) throw new InvalidDataException(UiText.T("标题须为 1–200 字；项目最多 100 字。"));
             if (notes.Length > MaximumNotesCharacters || notes.Contains('\0')) throw new InvalidDataException(UiText.T("备注最多 5000 字。"));
             string path = Path.Combine(directory, "filing.json");

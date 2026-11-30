@@ -35,7 +35,24 @@ public partial class MainWindow
     private bool playbackOpened, transcriptOwnsPlayer;
     private sealed record RevisionRow(TranscriptRevision Revision)
     {
-        public string Label => $"{Revision.ModelName ?? Revision.Provider} · {Revision.ImportedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss.fff} · {(Revision.ParentRevisionId is null ? UiText.T("原稿") : UiText.T("修订"))} · {Revision.RevisionId[..Math.Min(8, Revision.RevisionId.Length)]}";
+        // The subtitle's own name (M3.2 on); earlier versions show a name derived from their provenance.
+        public string Name => TranscriptService.DisplayName(Revision, UiText.T("修订"));
+        /// <summary>Another listed subtitle has the same name (earlier versions can): the time then shows seconds and the version ID.</summary>
+        public bool Ambiguous { get; init; }
+        public string TimeLabel => Revision.ImportedAt.ToLocalTime().ToString(Ambiguous ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) +
+            (Ambiguous ? " · " + Revision.RevisionId[..Math.Min(8, Revision.RevisionId.Length)] : "");
+        public string Label => $"{Name} · {TimeLabel}";
+        // Screen readers and automation read an item through ToString.
+        public override string ToString() => Label;
+    }
+
+    // Newest first, with same-named subtitles told apart.
+    private static RevisionRow[] RevisionRows(IEnumerable<TranscriptRevision> revisions)
+    {
+        var ordered = revisions.OrderByDescending(revision => revision.ImportedAt).ToArray();
+        var repeated = ordered.GroupBy(revision => TranscriptService.DisplayName(revision, UiText.T("修订")).Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).SelectMany(group => group).Select(revision => revision.RevisionId).ToHashSet(StringComparer.Ordinal);
+        return ordered.Select(revision => new RevisionRow(revision) { Ambiguous = repeated.Contains(revision.RevisionId) }).ToArray();
     }
     // WPF's selector indexes rows by hash. Mutable PropertyChanged subscriptions
     // must not change equality/hash as record-generated event-field equality would.
@@ -94,7 +111,11 @@ public partial class MainWindow
         view.CopySegmentRequested += (_, _) => CopyTranscriptSegment();
         view.CopySegmentButton.Click += (_, _) => CopyTranscriptSegment();
         view.SearchButton.Click += (_, _) => StartTranscriptWork(SearchTranscriptsAsync, reportReviewErrors: true);
-        view.SaveRevisionButton.Click += (_, _) => StartTranscriptWork(SaveTranscriptRevisionAsync, "edit", visibleSegment?.Directory);
+        view.SaveSubtitleButton.Click += (_, _) => StartTranscriptWork(OverwriteTranscriptRevisionAsync, "edit", visibleSegment?.Directory);
+        view.SaveRevisionButton.Click += (_, _) => SaveTranscriptRevisionAs();
+        view.RevisionDeleteRequested += (_, item) => { if (item is RevisionRow row) DeleteTranscriptRevision(row); };
+        SuggestImportName([]);
+        view.ProviderBox.TextChanged += (_, _) => { if (!suggestingImportName) { importNameEdited = true; importNameEdits++; } };
         view.RevertSegmentButton.Click += (_, _) => RevertSelectedTranscriptSegment();
         view.EditBox.TextChanged += (_, _) => TranscriptDraftInputChanged();
         view.StartTimestampBox.TextChanged += (_, _) => TranscriptDraftInputChanged();
@@ -264,6 +285,8 @@ public partial class MainWindow
             PruneCleanTranscriptDrafts();
             mappingFile = null; view.PartBox.Clear();
             view.MappingFileText.Text = UiText.T("未使用分片映射：字幕按完整会议时间导入。");
+            // The name field belongs to the meeting shown: reset it at once, then number it once its names are read.
+            importNameEdited = false; SuggestImportName([]); RefreshImportNameSuggestion();
         }
         view.MeetingText.Text = selected ? UiText.T("当前会议：") + SelectedMeetingText.Text : UiText.T("先在会议库选择一场已保存录音；可随后导入或识别。");
         if (recognitionMeetingDirectory is { } runningDirectory)
@@ -276,9 +299,10 @@ public partial class MainWindow
         view.RefreshButton.IsEnabled = open && !transcriptBusy && selected;
         view.SearchButton.IsEnabled = open && !transcriptBusy;
         view.RevisionBox.IsEnabled = open && !transcriptBusy;
-        view.SaveRevisionButton.IsEnabled = open && !transcriptBusy && (visibleSegment is not null || visibleRevision is not null);
         var exportRevision = visibleSegment?.Revision ?? visibleRevision;
         bool dirty = CurrentTranscriptDraft?.HasChanges == true;
+        view.SaveRevisionButton.IsEnabled = open && !transcriptBusy && (visibleSegment is not null || visibleRevision is not null);
+        view.SaveSubtitleButton.IsEnabled = view.SaveRevisionButton.IsEnabled && dirty;
         view.ExportSubtitlesButton.IsEnabled = open && !transcriptBusy && exportRevision is { Segments.Count: > 0 };
         view.FindTimingErrorButton.IsEnabled = view.ExportSubtitlesButton.IsEnabled;
         view.ExportTextButton.IsEnabled = open && !transcriptBusy && !dirty && exportRevision is { Segments.Count: > 0 };
@@ -410,35 +434,82 @@ public partial class MainWindow
     {
         var view = transcriptionView!; var meeting = SelectedTranscriptMeeting();
         if (mappingFile is not null && currentMix is null) throw new InvalidOperationException(UiText.T("导入分片前请先为这场录音生成完整混音，以核对映射所属会议。"));
+        // The name field is the new subtitle's name; a name the meeting already has is numbered (手动导入02).
+        string typed = view.ProviderBox.Text.Trim();
+        string name = TranscriptService.CleanName(typed.Length == 0 ? UiText.T("手动导入") : typed);
         var request = new TranscriptImportRequest(meeting.Directory, meeting.Id, meeting.DurationMs,
-            importFile ?? throw new InvalidOperationException(UiText.T("先选择文字文件。")), view.ProviderBox.Text.Trim(),
+            importFile ?? throw new InvalidOperationException(UiText.T("先选择文字文件。")), name,
             ExportManifestPath: mappingFile, InputPartId: mappingFile is null ? null : view.PartBox.Text.Trim(),
-            IsSynthetic: meeting.Synthetic, ExpectedMixSha256: currentMix?.WaveSha256);
+            IsSynthetic: meeting.Synthetic, ExpectedMixSha256: currentMix?.WaveSha256, SubtitleName: name);
         view.StatusText.Text = UiText.T("正在解析、检查时间并保留原稿…");
+        int editsAtStart = importNameEdits;
         var revision = await Task.Run(() => TranscriptService.Import(request, transcriptCancellation!.Token));
         LogMeeting(meeting.Directory, "edit", $"已导入 {revision.Segments.Count} 段转写；原稿已保留。\n" + string.Join("\n", revision.Warnings), eventId: "legacy-original-" + revision.RevisionId, timestamp: revision.ImportedAt);
-        if (selectedMeetingDirectory == meeting.Directory)
-        {
-            await LoadTranscriptVersionsAsync(revision.RevisionId);
-            if (selectedMeetingDirectory == meeting.Directory && !WindowCloseRequested) view.WorkspaceTabs.SelectedIndex = 1;
-        }
-        view.StatusText.Text = UiText.F($"已为 {meeting.Id} 导入 {revision.Segments.Count} 段；原稿已保留。\n") + string.Join("\n", revision.Warnings);
+        bool sameMeeting = string.Equals(selectedMeetingDirectory, meeting.Directory, StringComparison.OrdinalIgnoreCase);
+        // The name field offers the next name again only if it is still this meeting's form, untouched since the import
+        // began: a name typed meanwhile, here or for another meeting, stays.
+        bool untouched = sameMeeting && importNameEdits == editsAtStart;
+        if (untouched) importNameEdited = false;
+        // The import is saved: from here on nothing may suggest importing again, even if the lists cannot be read
+        // (the review page, shown first, then says so and offers its refresh button).
+        if (sameMeeting && !WindowCloseRequested) view.WorkspaceTabs.SelectedIndex = 1;
+        bool listed = await RefreshAfterChangeAsync(meeting.Directory,
+            UiText.F($"已导入“{revision.Name}”，共 {revision.Segments.Count} 段；原稿已保留。\n") + string.Join("\n", revision.Warnings),
+            revision.RevisionId, replayFollows: true);
+        if (!listed && untouched) RefreshImportNameSuggestion();
     }
 
-    private async Task LoadTranscriptVersionsAsync(string? preferredRevision = null)
+    // The import name field shows the name the next import would get: 手动导入, or 手动导入02 once that is taken.
+    // Whatever the user types stays; the numbering is applied again when the import is saved.
+    private bool importNameEdited, suggestingImportName;
+    private int importNameGeneration, importNameEdits;
+
+    private void SuggestImportName(IEnumerable<string> names)
+    {
+        if (importNameEdited || transcriptionView is not { } view) return;
+        string suggestion;
+        try { suggestion = TranscriptService.UniqueName(UiText.T("手动导入"), names); }
+        catch (InvalidDataException) { return; }
+        suggestingImportName = true;
+        try { if (view.ProviderBox.Text != suggestion) view.ProviderBox.Text = suggestion; }
+        finally { suggestingImportName = false; }
+    }
+
+    private async void RefreshImportNameSuggestion()
+    {
+        if (transcriptionView is null || importNameEdited) return;
+        int generation = ++importNameGeneration;
+        string? directory = selectedMeetingDirectory;
+        IReadOnlyList<string> names = [];
+        if (directory is not null)
+            try { names = await Task.Run(() => TranscriptService.ListNames(directory)); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { }
+        if (generation == importNameGeneration && string.Equals(directory, selectedMeetingDirectory, StringComparison.OrdinalIgnoreCase))
+            SuggestImportName(names);
+    }
+
+    /// <param name="replayFollows">False keeps the version chosen for listening on the export page (saving in place, deleting).</param>
+    /// <param name="cancellable">False once a change is already written: "cancel" can no longer undo it, so the
+    /// refresh that shows it must not stop half way (or report the change as cancelled).</param>
+    private async Task LoadTranscriptVersionsAsync(string? preferredRevision = null, bool replayFollows = true, bool cancellable = true)
     {
         if (deletingMeeting) return;
         string directory = ValidateRecordingDirectory(selectedMeetingDirectory ?? throw new InvalidOperationException(UiText.T("先选择会议。")));
-        var token = transcriptCancellation?.Token ?? CancellationToken.None;
+        var token = cancellable ? transcriptCancellation?.Token ?? CancellationToken.None : CancellationToken.None;
         var revisions = await Task.Run(() => TranscriptService.ListRevisions(directory, token));
         if (selectedMeetingDirectory != directory || WindowCloseRequested || deletingMeeting) return;
         transcriptAutoLoadMeeting = directory;
+        ShowTranscriptVersions(directory, revisions, preferredRevision, replayFollows);
+    }
+
+    private void ShowTranscriptVersions(string directory, IReadOnlyList<TranscriptRevision> revisions, string? preferredRevision, bool replayFollows)
+    {
         var view = transcriptionView!;
         updatingRevisions = true;
         try
         {
-            var rows = revisions.OrderByDescending(r => r.ImportedAt).Select(r => new RevisionRow(r)).ToArray();
-            string? replayPreference = preferredRevision ?? (replayMeetingDirectory == directory && ReplayRevisionBox.SelectedItem is RevisionRow replayRow
+            var rows = RevisionRows(revisions);
+            string? replayPreference = (replayFollows ? preferredRevision : null) ?? (replayMeetingDirectory == directory && ReplayRevisionBox.SelectedItem is RevisionRow replayRow
                 ? replayRow.Revision.RevisionId : null);
             SetReplayRevisions(directory, revisions, replayPreference);
             string? reviewPreference = preferredRevision ?? (view.RevisionBox.SelectedItem as RevisionRow)?.Revision.RevisionId
@@ -447,7 +518,8 @@ public partial class MainWindow
             view.RevisionBox.SelectedItem = rows.FirstOrDefault(r => r.Revision.RevisionId == reviewPreference) ?? rows.FirstOrDefault();
             if (view.RevisionBox.SelectedItem is RevisionRow row) DisplayRevision(directory, row.Revision);
             else { RememberTranscriptDraft(); visibleRevision = null; visibleSegment = null; view.SegmentsBox.ItemsSource = null; ClearTranscriptEditor(); }
-            view.StatusText.Text = UiText.F($"已读取 {rows.Length} 个独立版本；选择一条文字进行校订。");
+            view.StatusText.Text = UiText.F($"已读取 {rows.Length} 份字幕；选择一条文字进行校订。");
+            ++importNameGeneration; SuggestImportName(revisions.Select(revision => TranscriptService.DisplayName(revision)));
         }
         finally { updatingRevisions = false; }
     }
@@ -465,7 +537,7 @@ public partial class MainWindow
         ClearTranscriptEditor();
         if (segmentSelections.TryGetValue((directory, revision.RevisionId), out string? segmentId))
             view.SegmentsBox.SelectedItem = view.SegmentsBox.Items.Cast<TranscriptRow>().FirstOrDefault(row => row.Segment.SegmentId == segmentId);
-        view.StatusText.Text = UiText.F($"{revision.ModelName ?? revision.Provider} · {revision.Segments.Count} 段 · {revision.ImportedAt.ToLocalTime():g}\n") + string.Join("\n", revision.Warnings);
+        view.StatusText.Text = UiText.F($"{TranscriptService.DisplayName(revision, UiText.T("修订"))} · {revision.Segments.Count} 段 · {revision.ImportedAt.ToLocalTime():g}\n") + string.Join("\n", revision.Warnings);
         UpdateTranscriptionControls();
     }
 
@@ -492,7 +564,12 @@ public partial class MainWindow
         DraftFor(row.Directory, row.Revision).Set(row.Segment, view.EditBox.Text, view.StartTimestampBox.Text, view.EndTimestampBox.Text);
     }
 
-    private async Task SaveTranscriptRevisionAsync()
+    // Only the synthetic WPF harness supplies these; production asks with the app's own dialogs.
+    private Func<IReadOnlyList<string>, string?>? subtitleNamePromptForSmoke;
+    private Func<string, bool>? subtitleDeletionConfirmationForSmoke;
+
+    // "Save": the edits go into the selected subtitle itself. Nothing is asked; the button is enabled only with edits.
+    private async Task OverwriteTranscriptRevisionAsync()
     {
         RememberTranscriptDraft();
         var draft = CurrentTranscriptDraft ?? throw new InvalidOperationException(UiText.T("先选择文字段落。"));
@@ -502,24 +579,182 @@ public partial class MainWindow
         if (!draft.HasChanges) { view.StatusText.Text = UiText.T("没有尚未保存的字幕修改。"); return; }
         var segments = draft.BuildSegments();
         ValidateDraftAudioRange(directory, segments);
-        var revision = await Task.Run(() => TranscriptService.CreateEditedRevision(directory, draft.Parent.RevisionId, segments,
-            UiText.T("用户批量校订文字和时间"), transcriptCancellation?.Token ?? CancellationToken.None));
-        LogMeeting(directory, "edit", "文字修订已保存；父版本、原稿和原始音频保留。", eventId: "legacy-reviewed-" + revision.RevisionId, timestamp: revision.ImportedAt);
-        // Drop only this successfully written batch. Other meetings/versions retain their drafts.
+        var saved = await Task.Run(() => TranscriptService.OverwriteRevision(directory, draft.Parent, segments,
+            transcriptCancellation?.Token ?? CancellationToken.None));
+        LogMeeting(directory, "edit", $"字幕修改已保存到当前字幕（版本 {saved.RevisionId[..8]}）；导入原稿和原始音频保留。");
         transcriptDrafts.Remove((directory, draft.Parent.RevisionId));
-        if (visibleSegment is { } selected && selected.Directory == directory && selected.Revision.RevisionId == draft.Parent.RevisionId)
+        FollowSavedTranscript(directory, draft.Parent.RevisionId, saved.RevisionId, meetingAtSave);
+        // Show the saved text at once: the list must never keep the earlier text, even if re-reading is cancelled.
+        if (selectedMeetingDirectory == directory && visibleRevision?.RevisionId == saved.RevisionId && visibleSegment is null)
+            DisplayRevision(directory, saved);
+        await RefreshAfterChangeAsync(directory, UiText.T("字幕已保存。"), saved.RevisionId, replayFollows: false);
+    }
+
+    /// <summary>
+    /// After a subtitle change is written: "cancel" can no longer undo it, so the lists are read again without it. Any
+    /// failure of that read leaves the change reported as done, never as a task to repeat: the reason the list could not
+    /// be read is shown with the refresh button as the one thing to do. All of this shows only while the meeting changed
+    /// is the one shown: the user may move to another meeting while the change is written or read again, and that
+    /// meeting's status line and notices are its own (the meeting log keeps both outcomes). False only when the list of
+    /// the meeting still shown could not be read.
+    /// </summary>
+    private async Task<bool> RefreshAfterChangeAsync(string directory, string done, string? preferredRevision, bool replayFollows)
+    {
+        bool Shown() => string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase);
+        if (!Shown()) return true;
+        var view = transcriptionView!;
+        view.StatusText.Text = done;
+        try { await LoadTranscriptVersionsAsync(preferredRevision, replayFollows, cancellable: false); }
+        catch (Exception ex)
         {
-            segmentSelections[(directory, revision.RevisionId)] = selected.Segment.SegmentId;
-            visibleSegment = null; ClearTranscriptEditor();
-            // Global search may be editing a different meeting. Follow the saved revision
-            // so its old search rows cannot retain a detached draft while editing the parent.
-            // Preserve navigation made by the user while the write was in progress.
-            if (!WindowCloseRequested && string.Equals(selectedMeetingDirectory, meetingAtSave, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase))
-                SelectMeeting(directory);
+            LogMeeting(directory, "edit", "修改已完成，但字幕列表未能重新读取：" + ex.Message, "warning");
+            if (!Shown()) return true;
+            string stale = UiText.T("字幕列表未能重新读取：") + ex.Message + "\n" + UiText.T("可点字幕列表左边的刷新按钮再读一次。");
+            view.StatusText.Text = done.TrimEnd() + "\n" + stale;
+            // The review page has no status line: there the same words come as a notice.
+            ReportReviewError(done.TrimEnd() + "\n" + stale, UiText.T("字幕列表未能刷新"));
+            return false;
         }
-        if (selectedMeetingDirectory == directory) await LoadTranscriptVersionsAsync(revision.RevisionId);
-        view.StatusText.Text = UiText.T("本版本的全部字幕修改已保存为一个新修订；父版本、原稿和原始音频均保留。");
+        if (Shown()) view.StatusText.Text = done;
+        return true;
+    }
+
+    // After a language change: earlier versions' names are translated, so two subtitles can now read the same (or no
+    // longer do). Both version lists mark them again and keep the version chosen in each; nothing is read or redisplayed.
+    private void RelabelRevisionLists()
+    {
+        if (transcriptionView?.RevisionBox is { ItemsSource: IEnumerable<RevisionRow> review } reviewBox)
+        {
+            updatingRevisions = true;
+            try { Relabel(reviewBox, review); }
+            finally { updatingRevisions = false; }
+        }
+        if (ReplayRevisionBox.ItemsSource is IEnumerable<RevisionRow> replay)
+        {
+            updatingReplay = true;
+            try { Relabel(ReplayRevisionBox, replay); }
+            finally { updatingReplay = false; }
+        }
+
+        static void Relabel(ComboBox box, IEnumerable<RevisionRow> shown)
+        {
+            string? chosen = (box.SelectedItem as RevisionRow)?.Revision.RevisionId;
+            var rows = RevisionRows(shown.Select(row => row.Revision).ToArray());
+            box.ItemsSource = rows;
+            box.SelectedItem = rows.FirstOrDefault(row => row.Revision.RevisionId == chosen);
+        }
+    }
+
+    // "Save as": ask for the new subtitle's name first; the selected subtitle keeps its saved text and times.
+    private void SaveTranscriptRevisionAs()
+    {
+        if (WindowCloseRequested || deletingMeeting || transcriptBusy || transcriptionView is not { } view || !view.SaveRevisionButton.IsEnabled) return;
+        RememberTranscriptDraft();
+        // The edits and their subtitle are taken now: what the sheet saves cannot change while it is open.
+        if (CurrentTranscriptDraft is not { } draft) return;
+        string directory = visibleSegment?.Directory ?? transcriptMeeting!;
+        // Names listed for this meeting are checked in the sheet; another meeting's are checked again when saving.
+        IReadOnlyList<string> names = string.Equals(directory, transcriptMeeting, StringComparison.OrdinalIgnoreCase)
+            ? view.RevisionBox.Items.OfType<RevisionRow>().Select(row => row.Name).ToArray() : [];
+        string? name = subtitleNamePromptForSmoke is { } smoke ? smoke(names)
+            : isolatedTestWindow ? TranscriptService.UniqueName(UiText.T("另存为"), names)
+            : AppDialog.Prompt(this, UiText.T("另存为新字幕"), UiText.T("字幕名称"), "", UiText.T("保存"), UiText.T("取消"),
+                text => SubtitleNameProblem(text, names));
+        if (name is null || !TextWorkCanStartAfterDialog()) return;
+        StartTranscriptWork(() => SaveTranscriptRevisionAsAsync(name, directory, draft), "edit", directory);
+    }
+
+    // A dialog can stay open while another subtitle task starts; say so instead of dropping the request silently.
+    private bool TextWorkCanStartAfterDialog()
+    {
+        if (WindowCloseRequested || deletingMeeting || !DataRootAvailable) return false;
+        if (!transcriptBusy) return true;
+        string message = UiText.T("另一项字幕操作正在进行，请稍后再试。");
+        if (transcriptionView is { } view) view.StatusText.Text = message;
+        ReportReviewError(message);
+        return false;
+    }
+
+    private static string? SubtitleNameProblem(string text, IEnumerable<string> names)
+    {
+        if (text.Length == 0) return UiText.T("请输入字幕名称。");
+        try { TranscriptService.CleanName(text); }
+        catch (InvalidDataException) { return UiText.T("字幕名称最多 100 字，且不能包含换行等控制字符。"); }
+        return names.Any(name => string.Equals(name.Trim(), text, StringComparison.OrdinalIgnoreCase))
+            ? UiText.T("已有同名字幕，请换一个名称。") : null;
+    }
+
+    // Without a captured draft (the WPF checks) the shown subtitle's draft is saved.
+    private async Task SaveTranscriptRevisionAsAsync(string name, string? capturedDirectory = null, TranscriptRevisionDraft? capturedDraft = null)
+    {
+        RememberTranscriptDraft();
+        var draft = capturedDraft ?? CurrentTranscriptDraft ?? throw new InvalidOperationException(UiText.T("先选择文字段落。"));
+        var view = transcriptionView!;
+        string directory = ValidateRecordingDirectory(capturedDirectory ?? visibleSegment?.Directory ?? transcriptMeeting!);
+        string? meetingAtSave = selectedMeetingDirectory;
+        var segments = draft.BuildSegments();
+        ValidateDraftAudioRange(directory, segments);
+        var revision = await Task.Run(() => TranscriptService.CreateEditedRevision(directory, draft.Parent.RevisionId, segments,
+            UiText.T("用户批量校订文字和时间"), transcriptCancellation?.Token ?? CancellationToken.None, name, draft.Parent));
+        LogMeeting(directory, "edit", "字幕已另存为一份新字幕；原字幕、导入原稿和原始音频保留。", eventId: "legacy-reviewed-" + revision.RevisionId, timestamp: revision.ImportedAt);
+        // The edits now belong to the new subtitle; the one they came from keeps its saved content.
+        transcriptDrafts.Remove((directory, draft.Parent.RevisionId));
+        FollowSavedTranscript(directory, draft.Parent.RevisionId, revision.RevisionId, meetingAtSave);
+        await RefreshAfterChangeAsync(directory, UiText.F($"已另存为“{revision.Name}”；原字幕保持不变。"), revision.RevisionId, replayFollows: true);
+    }
+
+    // Keep the selected cue in the saved subtitle and follow it to its meeting.
+    private void FollowSavedTranscript(string directory, string parentRevisionId, string savedRevisionId, string? meetingAtSave)
+    {
+        if (visibleSegment is not { } selected || selected.Directory != directory || selected.Revision.RevisionId != parentRevisionId) return;
+        segmentSelections[(directory, savedRevisionId)] = selected.Segment.SegmentId;
+        visibleSegment = null; ClearTranscriptEditor();
+        // Global search may be editing a different meeting. Follow the saved revision
+        // so its old search rows cannot retain a detached draft while editing the parent.
+        // Preserve navigation made by the user while the write was in progress.
+        if (!WindowCloseRequested && string.Equals(selectedMeetingDirectory, meetingAtSave, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(selectedMeetingDirectory, directory, StringComparison.OrdinalIgnoreCase))
+            SelectMeeting(directory);
+    }
+
+    // Delete from the version pop-up: always confirmed, never undone.
+    private void DeleteTranscriptRevision(RevisionRow row)
+    {
+        if (WindowCloseRequested || deletingMeeting || transcriptBusy || transcriptMeeting is not { } directory || transcriptionView is null) return;
+        RememberTranscriptDraft();
+        bool edited = transcriptDrafts.TryGetValue((directory, row.Revision.RevisionId), out var draft) && draft.HasChanges;
+        string detail = UiText.T("删除后无法恢复。") + (edited ? "\n" + UiText.T("这份字幕未保存的修改也会一并放弃。") : "");
+        // Same-named subtitles (possible for earlier versions) are told apart by time and version ID, here as in the list.
+        string heading = row.Ambiguous ? UiText.F($"删除字幕“{row.Name}”（{row.TimeLabel}）？") : UiText.F($"删除字幕“{row.Name}”？");
+        bool confirmed = subtitleDeletionConfirmationForSmoke?.Invoke(heading) ?? AppDialog.Confirm(this,
+            heading, detail, UiText.T("删除"), UiText.T("取消"), destructive: true);
+        if (confirmed && TextWorkCanStartAfterDialog())
+            StartTranscriptWork(() => DeleteTranscriptRevisionAsync(directory, row.Revision), "edit", directory);
+    }
+
+    // Only the synthetic WPF harness supplies this: it runs right after the deletion is written.
+    private Action? subtitleDeletedForSmoke;
+
+    private async Task DeleteTranscriptRevisionAsync(string directory, TranscriptRevision revision)
+    {
+        directory = ValidateRecordingDirectory(directory);
+        var view = transcriptionView!;
+        var result = await Task.Run(() => TranscriptService.DeleteRevision(directory, revision.RevisionId,
+            transcriptCancellation?.Token ?? CancellationToken.None));
+        // From here the deletion is done: "cancel" cannot bring the subtitle back, so nothing below is cancellable.
+        subtitleDeletedForSmoke?.Invoke();
+        LogMeeting(directory, "edit", $"已删除一份字幕（版本 {revision.RevisionId[..8]}）；原始音频和其他字幕保留。" +
+            (result.MovedSourceFor > 0 ? $"\n它的导入原稿仍被 {result.MovedSourceFor} 份字幕使用，已另存一份。" : ""));
+        var key = (directory, revision.RevisionId);
+        transcriptDrafts.Remove(key); segmentSelections.Remove(key);
+        if (reviewSelections.TryGetValue(directory, out string? chosen) && chosen == revision.RevisionId) reviewSelections.Remove(directory);
+        if (visibleSegment?.Revision.RevisionId == revision.RevisionId || visibleRevision?.RevisionId == revision.RevisionId)
+        { visibleSegment = null; visibleRevision = null; ClearTranscriptEditor(); }
+        // Both version boxes lose the subtitle at once and keep their own choice; one that pointed at it falls back.
+        if (selectedMeetingDirectory == directory && view.RevisionBox.ItemsSource is IEnumerable<RevisionRow> shown)
+            ShowTranscriptVersions(directory, shown.Select(row => row.Revision).Where(item => item.RevisionId != revision.RevisionId).ToArray(), null, false);
+        await RefreshAfterChangeAsync(directory,
+            UiText.T(result.FilesRemoved ? "字幕已删除。" : "字幕已删除；有文件暂时无法清理，下次删除字幕时会再清理。"), null, replayFollows: false);
     }
 
     private void PickTranscriptExport()
@@ -536,12 +771,12 @@ public partial class MainWindow
         if (draft.FindTimingError(verifiedAudioDurationMs: VerifiedTranscriptDurationMs(directory)) is { } error)
         {
             await SelectTranscriptTimingErrorAsync(directory, draft.Parent, error);
-            ReportReviewError(UiText.T("字幕时间戳有问题，暂不能导出。已选中第一条异常字幕，请纠正浅红色字幕的起止时间，保存修订后再导出。"));
+            ReportReviewError(UiText.T("字幕时间戳有问题，暂不能导出。已选中第一条异常字幕，请纠正浅红色字幕的起止时间，保存字幕后再导出。"));
             return;
         }
         if (draft.HasChanges)
         {
-            ReportReviewError(UiText.T("字幕修改尚未保存，请先点击“保存修订”，再导出字幕。"));
+            ReportReviewError(UiText.T("字幕修改尚未保存，请先点击“保存字幕”或“另存为”，再导出字幕。"));
             return;
         }
         var picker = new SaveFileDialog

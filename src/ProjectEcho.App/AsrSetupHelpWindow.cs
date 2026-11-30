@@ -1,20 +1,28 @@
 using System.Diagnostics;
-using System.IO;
+using IOPath = System.IO.Path;
+using File = System.IO.File;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 
 namespace ProjectEcho.App;
 
-/// <summary>Local, readable setup instructions. Only an explicit official-link click opens a browser.</summary>
+/// <summary>
+/// Setup guide for local recognition, written for people who rarely configure software: what the two files are,
+/// that the complete package already has them, and otherwise numbered steps with drawn pictures of what to click.
+/// Only an explicit click on an official link opens a browser.
+/// </summary>
 internal sealed class AsrSetupHelpWindow : Window
 {
     private const string ReleasesUrl = "https://github.com/ggml-org/whisper.cpp/releases/tag/b5130";
-    private const string VulkanUrl = "https://github.com/ggml-org/whisper.cpp/blob/b5130/README.md#vulkan-gpu-support";
     private const string ModelsUrl = "https://huggingface.co/ggerganov/whisper.cpp/tree/main";
-    private const string ModelGuideUrl = "https://github.com/ggml-org/whisper.cpp/blob/b5130/models/README.md";
     private readonly string language = UiText.Language;
-    private readonly TextBlock linkStatus = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0) };
+    private readonly bool bundled;
+    private readonly TextBlock linkStatus = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0), FontSize = 12 };
     internal TabControl TopicTabs { get; } = new();
     internal ScrollViewer HelpScroller => (ScrollViewer)((TabItem)TopicTabs.SelectedItem).Content;
     internal Button CloseButton { get; } = new();
@@ -23,183 +31,606 @@ internal sealed class AsrSetupHelpWindow : Window
         using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     };
 
-    internal AsrSetupHelpWindow(int selectedTopic = 0)
+    private static readonly Geometry FileGeometry = Geometry.Parse("M 6,3 H 14 L 19,8 V 21 H 6 Z M 14,3 V 8 H 19");
+    private static readonly Geometry ZipGeometry = Geometry.Parse("M 6,3 H 18 V 21 H 6 Z M 12,3 V 5 M 12,7 V 9 M 12,11 V 13 M 10.5,15 H 13.5 V 18 H 10.5 Z");
+    private static readonly Geometry MicGeometry = Geometry.Parse("M 12,3 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 V 6 A 3,3 0 0 1 12,3 M 6,11 A 6,6 0 0 0 18,11 M 12,17 V 21 M 9,21 H 15");
+    private static readonly Geometry GearGeometry = Geometry.Parse("M 12,8 A 4,4 0 1 1 11.99,8 M 12,2.5 V 5.5 M 12,18.5 V 21.5 M 2.5,12 H 5.5 M 18.5,12 H 21.5 M 5.3,5.3 L 7.4,7.4 M 16.6,16.6 L 18.7,18.7 M 5.3,18.7 L 7.4,16.6 M 16.6,7.4 L 18.7,5.3");
+    private static readonly Geometry BookGeometry = Geometry.Parse("M 4,5 C 7,4 10,4.5 12,6 C 14,4.5 17,4 20,5 V 19 C 17,18 14,18.5 12,20 C 10,18.5 7,18 4,19 Z M 12,6 V 20");
+    private static readonly Geometry BubbleGeometry = Geometry.Parse("M 4,5 H 20 V 16 H 10 L 6,20 V 16 H 4 Z M 8,9.5 H 16 M 8,12.5 H 13");
+    private static readonly Geometry DownloadGeometry = Geometry.Parse("M 12,4 V 15 M 7,10.5 L 12,15.5 L 17,10.5 M 5,20 H 19");
+    private static readonly Geometry CrossGeometry = Geometry.Parse("M 7,7 L 17,17 M 17,7 L 7,17");
+
+    /// <param name="bundledPackage">For the WPF checks only: draw the guide as for the complete package (true) or without one (false).</param>
+    internal AsrSetupHelpWindow(int selectedTopic = 0, bool? bundledPackage = null)
     {
-        Title = T("本地识别 · 配置教学", "本機辨識 · 設定教學", "Local transcription · Setup guide");
+        bundled = bundledPackage ?? File.Exists(IOPath.Combine(AppContext.BaseDirectory, "bundled-whisper.json"));
+        Title = T("本地识别 · 配置教程", "本機辨識 · 設定教學", "Local transcription · Setup guide");
+        AutomationProperties.SetName(this, Title);
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
         double availableWidth = Math.Max(1, SystemParameters.WorkArea.Width - 40);
         double availableHeight = Math.Max(1, SystemParameters.WorkArea.Height - 40);
-        Width = Math.Min(820, availableWidth); Height = Math.Min(780, availableHeight);
-        MinWidth = Math.Min(640, availableWidth); MinHeight = Math.Min(560, availableHeight);
+        Width = MinWidth = Math.Min(800, availableWidth);
+        Height = MinHeight = Math.Min(760, availableHeight);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ShowInTaskbar = false;
-        SetResourceReference(BackgroundProperty, "CanvasBrush");
+        ShowInTaskbar = false; UseLayoutRounding = true;
         SetResourceReference(ForegroundProperty, "TextBrush");
+        SetResourceReference(FontFamilyProperty, "AppFontFamily");
+        FontSize = 13;
+        Ui.TrackKeyboardMode(this);
 
-        var root = new Grid { Margin = new Thickness(20) };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var intro = new TextBlock
-        {
-            Text = T("需要准备两样东西：识别程序负责运行，模型文件提供语言识别所需的知识。先配好 CPU 路径，再按需要使用显卡。",
-                "需要準備兩樣東西：辨識程式負責執行，模型檔案提供語言辨識所需的知識。先設定好 CPU 路徑，再按需要使用顯示卡。",
-                "You need two files: an engine that runs transcription and a model that contains its learned speech knowledge. Start with CPU, then set up GPU acceleration if needed."),
-            TextWrapping = TextWrapping.Wrap, LineHeight = 22, Margin = new Thickness(0, 0, 0, 16)
-        };
-        root.Children.Add(intro);
-        TopicTabs.Items.Add(new TabItem { Header = T("1. 识别程序", "1. 辨識程式", "1. Engine"), Content = CreatePage(BuildEnginePage()) });
-        TopicTabs.Items.Add(new TabItem { Header = T("2. 模型文件", "2. 模型檔案", "2. Model"), Content = CreatePage(BuildModelPage()) });
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        // Title row: drag anywhere on it; the cross closes like the footer button.
+        var header = new DockPanel { LastChildFill = true, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 0, 10) };
+        var cross = new Button { Style = (Style)Application.Current.FindResource("IconButton"), ToolTip = T("关闭", "關閉", "Close") };
+        cross.Content = new Path { Data = (Geometry)Application.Current.FindResource("IconClose"), Style = (Style)Application.Current.FindResource("Icon"), Width = 11, Height = 11 };
+        AutomationProperties.SetName(cross, T("关闭", "關閉", "Close"));
+        cross.Click += (_, _) => Close();
+        DockPanel.SetDock(cross, Dock.Right); header.Children.Add(cross);
+        header.Children.Add(new TextBlock { Text = Title, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        layout.Children.Add(header);
+
+        var intro = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        intro.Children.Add(Paragraph(T(
+            "本地识别会在你自己的电脑上把录音变成文字，录音和文字都不会上传。它要用到两样东西：识别程序负责干活，模型文件负责听懂说话。",
+            "本機辨識會在你自己的電腦上把錄音變成文字，錄音和文字都不會上傳。它要用到兩樣東西：辨識程式負責工作，模型檔案負責聽懂說話。",
+            "Local transcription turns a recording into text on your own computer; nothing is uploaded. It needs two things: the engine does the work, and the model file understands speech."), 0));
+        intro.Children.Add(FlowPicture());
+        Grid.SetRow(intro, 1); layout.Children.Add(intro);
+
+        TopicTabs.Items.Add(new TabItem { Header = T("① 识别程序", "① 辨識程式", "① Engine"), Content = CreatePage(BuildEnginePage()) });
+        TopicTabs.Items.Add(new TabItem { Header = T("② 模型文件", "② 模型檔案", "② Model"), Content = CreatePage(BuildModelPage()) });
         TopicTabs.SelectedIndex = selectedTopic == 1 ? 1 : 0;
-        AutomationProperties.SetName(TopicTabs, T("配置教学主题", "設定教學主題", "Setup guide topics"));
-        Grid.SetRow(TopicTabs, 1); root.Children.Add(TopicTabs);
+        AutomationProperties.SetName(TopicTabs, T("配置教程主题", "設定教學主題", "Setup guide topics"));
+        Grid.SetRow(TopicTabs, 2); layout.Children.Add(TopicTabs);
 
-        var footer = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+        var footer = new Grid { Margin = new Thickness(0, 12, 0, 0) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         linkStatus.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         linkStatus.VerticalAlignment = VerticalAlignment.Center;
         footer.Children.Add(linkStatus);
-        CloseButton.Content = T("关闭", "關閉", "Close"); CloseButton.IsCancel = true;
-        CloseButton.HorizontalAlignment = HorizontalAlignment.Right; CloseButton.Margin = new Thickness(0);
+        CloseButton.Content = T("关闭", "關閉", "Close"); CloseButton.IsCancel = true; CloseButton.IsDefault = true;
+        CloseButton.MinWidth = 84; CloseButton.MinHeight = 32; CloseButton.Margin = new Thickness(0);
+        CloseButton.HorizontalAlignment = HorizontalAlignment.Right;
         CloseButton.Click += (_, _) => Close();
         Grid.SetColumn(CloseButton, 1); footer.Children.Add(CloseButton);
-        Grid.SetRow(footer, 2); root.Children.Add(footer);
+        Grid.SetRow(footer, 3); layout.Children.Add(footer);
+
+        var card = new Border
+        {
+            Child = layout, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Padding = new Thickness(22, 16, 16, 16),
+            Margin = new Thickness(18, 12, 18, 24), SnapsToDevicePixels = true,
+            Effect = new DropShadowEffect { BlurRadius = 26, ShadowDepth = 6, Direction = 270, Opacity = 0.24, Color = Colors.Black }
+        };
+        card.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "ControlBorderBrush");
+        var root = new Grid(); root.Children.Add(card);
         Content = root;
     }
 
     private static ScrollViewer CreatePage(StackPanel panel) => new()
     {
         Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(4, 12, 14, 8),
-        CanContentScroll = false
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(2, 6, 12, 8),
+        CanContentScroll = false, Focusable = false
     };
 
     private StackPanel BuildEnginePage()
     {
         var page = new StackPanel();
-        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "bundled-whisper.json")))
+        if (bundled)
         {
-            Section(page, T("完整包已准备好，可先直接使用", "完整包已準備好，可先直接使用", "The complete package is ready to use"));
-            Text(page, T("这个完整包已经附带 CPU 引擎、Vulkan 引擎和 base 多语言模型，默认用 CPU，无需另外下载。使用本包引擎时，硬件选 Vulkan 会自动切到 Tools → whisper-vulkan 内的 whisper-cli.exe，切回 CPU 也会选对应程序；界面显示实际路径。设备编号先用 0；需要供新会议沿用时，可点“保存为默认配置”。提示词自动保存在当前会议，不进入默认配置。需要电脑已具备支持 Vulkan 的显卡驱动。自行选择的包外或自定义程序不会自动替换，必须自行匹配硬件。不要把引擎从原文件夹移走。",
-                "這個完整包已附帶 CPU 引擎、Vulkan 引擎和 base 多語言模型，預設使用 CPU，無需另行下載。使用本包引擎時，硬體選 Vulkan 會自動切換至 Tools → whisper-vulkan 內的 whisper-cli.exe，切回 CPU 也會選擇對應程式；介面顯示實際路徑。裝置編號先用 0；需要供新會議沿用時，可點「儲存為預設設定」。提示詞自動儲存在目前會議，不進入預設設定。電腦需要已具備支援 Vulkan 的顯示卡驅動程式。自行選擇的包外或自訂程式不會自動替換，必須自行配對硬體。不要移動引擎檔案。",
-                "This complete package includes separate CPU and Vulkan engines plus the multilingual base model. CPU is selected by default. When using these bundled engines, choosing Vulkan selects Tools → whisper-vulkan → whisper-cli.exe, and choosing CPU selects the CPU engine. The actual path is shown. Start with device 0. Choose Save as default only to apply these settings to new meetings; prompts save automatically with the current meeting. A compatible Vulkan graphics driver is still required. External or custom executables are kept as selected and must match the requested backend. Keep the engine files in their folders."));
+            page.Children.Add(Note(T("完整版已经自带识别程序，通常什么都不用做。",
+                "完整版已經內建辨識程式，通常什麼都不用做。",
+                "The complete package already includes the engine. Usually there is nothing to do."),
+                T("打开「识别与导入」页，「引擎」一栏已经自动填好，像下图这样。直接点「开始 / 重试本地识别」就可以。",
+                "開啟「辨識與匯入」頁，「引擎」一欄已經自動填好，像下圖這樣。直接點「開始 / 重試本地識別」就可以。",
+                "On the Recognize & import page, the Engine row is already filled in, as below. Just click Start / retry local transcription."), NoteKind.Good));
+            page.Children.Add(Picture(SettingsRowPicture(T("引擎", "引擎", "Engine"), @"…\ProjectEcho\Tools\whisper-cpu\whisper-cli.exe",
+                T("选择 whisper-cli.exe…", "選擇 whisper-cli.exe…", "Choose whisper-cli.exe…"), highlightButton: false),
+                T("示意：已经配好的「引擎」一栏", "示意：已經設定好的「引擎」一欄", "Picture: an Engine row that is already set up")));
         }
-        Section(page, T("第一步：确认自己用哪种硬件", "第一步：確認自己使用哪種硬體", "Step 1: Find out which hardware you have"));
-        Text(page, T("按 Ctrl + Shift + Esc 打开 Windows 任务管理器，进入“性能”，查看 GPU 0 / GPU 1 页右上方的显卡名称。AMD Radeon 通常选择 Vulkan 路径；NVIDIA 也可选择 Vulkan 路径。不确定型号、只有集成显卡或第一次配置时，先选择 CPU。这里的 GPU 0 / GPU 1 不等于识别程序里的设备编号。",
-            "按 Ctrl + Shift + Esc 開啟 Windows 工作管理員，進入「效能」，查看 GPU 0 / GPU 1 頁右上方的顯示卡名稱。AMD Radeon 通常選擇 Vulkan 路徑；NVIDIA 也可選擇 Vulkan 路徑。不確定型號、只有整合式顯示卡或第一次設定時，先選擇 CPU。這裡的 GPU 0 / GPU 1 不等於辨識程式裡的裝置編號。",
-            "Press Ctrl + Shift + Esc to open Windows Task Manager. Under Performance, open GPU 0 / GPU 1 and read the device name. AMD Radeon normally uses the Vulkan route; NVIDIA can also use Vulkan. If you are unsure, have only integrated graphics, or are setting this up for the first time, start with CPU. Task Manager's GPU numbers are not the engine's device numbers."));
+        else
+            page.Children.Add(Note(T("这个版本没有附带识别程序，需要下载一次。", "這個版本沒有附帶辨識程式，需要下載一次。",
+                "This version does not include the engine. Download it once."),
+                T("照下面「方法二」做，大约 5 分钟。", "照下面「方法二」做，大約 5 分鐘。", "Follow Method 2 below; it takes about five minutes."), NoteKind.Tip));
 
-        Section(page, T("第二步：下载适合 Windows x64 的识别程序", "第二步：下載適合 Windows x64 的辨識程式", "Step 2: Get an engine for Windows x64"));
-        Text(page, T("点击下面的官方发行页，向下找到 Assets（发布文件），必要时点击 Show all assets。ProjectEcho 使用 Windows x64；不要选 ARM64、Win32 或 Source code（源代码）。",
-            "點擊下方官方發行頁，向下找到 Assets（發行檔案），必要時點擊 Show all assets。ProjectEcho 使用 Windows x64；不要選 ARM64、Win32 或 Source code（原始碼）。",
-            "Open the official release page below. Scroll to Assets and select Show all assets if needed. ProjectEcho uses Windows x64. Do not choose ARM64, Win32, or Source code archives."));
-        Link(page, T("打开官方 b5130 发行页（GitHub）", "開啟官方 b5130 發行頁（GitHub）", "Open the official b5130 release (GitHub)"), OfficialPage.Releases);
-        Text(page, T("CPU：选择 whisper-bin-x64.zip。它适合先完成安装和短音频测试，无需专用显卡。之后在本地识别页面把硬件选为 CPU。",
-            "CPU：選擇 whisper-bin-x64.zip。它適合先完成安裝和短音訊測試，無需專用顯示卡。之後在本機辨識頁面將硬體選為 CPU。",
-            "CPU: choose whisper-bin-x64.zip. This is the easiest starting point for a short test and does not require a dedicated GPU. Select CPU in ProjectEcho's local transcription page."));
-        Text(page, T("AMD / Vulkan：b5130 官方发行页目前没有 Windows x64 Vulkan 下载包。CPU 包不能通过切换选项变成 Vulkan 包。你可以先使用 CPU；如需 Vulkan，请让熟悉安装的人按下方官方说明编译同版本程序，或使用来源可信且明确包含 Vulkan 后端的同版本构建，再选择其中的 whisper-cli.exe。ProjectEcho 不会自动下载、编译或更改显卡驱动。",
-            "AMD / Vulkan：b5130 官方發行頁目前沒有 Windows x64 Vulkan 下載包。CPU 包不能透過切換選項變成 Vulkan 包。你可以先使用 CPU；如需 Vulkan，請讓熟悉安裝的人按下方官方說明編譯同版本程式，或使用來源可信且明確包含 Vulkan 後端的同版本建置，再選擇其中的 whisper-cli.exe。ProjectEcho 不會自動下載、編譯或更改顯示卡驅動程式。",
-            "AMD / Vulkan: the official b5130 release currently has no Windows x64 Vulkan archive. A CPU build cannot become a Vulkan build by changing a setting. Start with CPU, or ask someone with build experience to follow the official Vulkan instructions. You can also use a trusted same-version build that explicitly includes Vulkan, then select its whisper-cli.exe. ProjectEcho does not download, compile, or change graphics drivers automatically."));
-        Link(page, T("查看官方 Vulkan 编译说明（GitHub）", "查看官方 Vulkan 編譯說明（GitHub）", "Read the official Vulkan build instructions (GitHub)"), OfficialPage.Vulkan);
+        Section(page, T("什么时候需要自己设置？", "什麼時候需要自己設定？", "When do you need to set it yourself?"));
+        Bullets(page,
+            T("「引擎」一栏显示「未配置程序」。", "「引擎」一欄顯示「未配置程序」。", "The Engine row says No executable configured."),
+            T("移动过 ProjectEcho 文件夹以后，提示找不到程序。", "移動過 ProjectEcho 資料夾以後，提示找不到程式。", "After moving the ProjectEcho folder, it says the engine cannot be found."),
+            T("想换成自己下载的其他版本。", "想換成自己下載的其他版本。", "You want to use another version you downloaded."));
 
-        Section(page, T("第三步：完整解压，再选择 exe", "第三步：完整解壓縮，再選擇 exe", "Step 3: Extract the whole archive and select the exe"));
-        Text(page, T("在资源管理器中右键 ZIP →“全部解压缩”，保存到一个以后不移动的本地文件夹，例如你自己的“文档”下的 Whisper 文件夹。保留整个解压目录，尤其是与程序在一起的 DLL；不要只复制 exe，也不要直接从 ZIP 里面运行。",
-            "在檔案總管中右鍵 ZIP →「全部解壓縮」，儲存到一個以後不移動的本機資料夾，例如你自己的「文件」下的 Whisper 資料夾。保留整個解壓縮目錄，尤其是與程式放在一起的 DLL；不要只複製 exe，也不要直接從 ZIP 裡執行。",
-            "In File Explorer, right-click the ZIP and choose Extract All. Use a stable local folder, such as a Whisper folder under your Documents. Keep the entire extracted folder, including the DLL files beside the program. Do not copy only the exe or run it from inside the ZIP."));
-        Text(page, T("回到 ProjectEcho → 本地识别 →“选择 whisper-cli.exe”，找到解压目录中的 Release 文件夹并选 whisper-cli.exe。不要选 whisper-server.exe、bench.exe 或 main.exe。接着切换本教学的“模型文件”页，准备一个模型。",
-            "回到 ProjectEcho → 本機辨識 →「選擇 whisper-cli.exe」，找到解壓縮目錄中的 Release 資料夾並選 whisper-cli.exe。不要選 whisper-server.exe、bench.exe 或 main.exe。接著切換本教學的「模型檔案」頁，準備一個模型。",
-            "Return to ProjectEcho → Local transcription → Choose whisper-cli.exe. Open the extracted Release folder and select whisper-cli.exe, not whisper-server.exe, bench.exe, or main.exe. Next, use this guide's Model tab to prepare a model."));
+        Section(page, T("方法一：重新选回完整版自带的程序", "方法一：重新選回完整版內建的程式", "Method 1: Choose the engine that comes with the complete package"));
+        Step(page, 1, T("在「识别与导入」页，点「引擎」一栏右边的「选择 whisper-cli.exe…」。",
+            "在「辨識與匯入」頁，點「引擎」一欄右邊的「選擇 whisper-cli.exe…」。",
+            "On the Recognize & import page, click Choose whisper-cli.exe… in the Engine row."),
+            Picture(SettingsRowPicture(T("引擎", "引擎", "Engine"), T("未配置程序", "未配置程序", "No executable configured"),
+                T("选择 whisper-cli.exe…", "選擇 whisper-cli.exe…", "Choose whisper-cli.exe…"), highlightButton: true),
+                T("示意：点亮框里的按钮", "示意：點亮框裡的按鈕", "Picture: click the highlighted button")));
+        Step(page, 2, T("在弹出的窗口里，依次打开 ProjectEcho 所在的文件夹 → Tools → whisper-cpu。",
+            "在彈出的視窗裡，依序開啟 ProjectEcho 所在的資料夾 → Tools → whisper-cpu。",
+            "In the window that opens, go to the ProjectEcho folder → Tools → whisper-cpu."));
+        Step(page, 3, T("选中 whisper-cli.exe，点「打开」。旁边的其他文件不要动。",
+            "選取 whisper-cli.exe，點「開啟」。旁邊的其他檔案不要動。",
+            "Select whisper-cli.exe and click Open. Leave the other files alone."),
+            Picture(FilePickerPicture(["ProjectEcho", "Tools", "whisper-cpu"],
+                (FileGeometry, "whisper-cli.exe", T("选这个", "選這個", "Choose this"), Mark.Good),
+                (FileGeometry, T("其他 .dll 文件", "其他 .dll 檔案", "Other .dll files"), T("不用动", "不用動", "Leave as is"), Mark.Faded)),
+                T("示意：选择文件的窗口", "示意：選擇檔案的視窗", "Picture: the file window")));
 
-        Section(page, T("第四步：选硬件，做一次短音频测试", "第四步：選硬體，做一次短音訊測試", "Step 4: Select hardware and test a short recording"));
-        Text(page, T("CPU 会明确关闭 GPU；自动模式会尝试所选程序可用的 GPU，也允许回退 CPU。Vulkan 模式要求实际引擎报告对应后端，不能仅凭选中按钮判断已加速。GPU 设备编号先用 0（引擎列出的第一个设备）；多显卡需要按该引擎的设备顺序确认，不能照抄任务管理器编号。CPU 线程先保留 2，再结合录音和识别时的负载调整。",
-            "CPU 會明確關閉 GPU；自動模式會嘗試所選程式可用的 GPU，也允許退回 CPU。Vulkan 模式要求實際引擎回報對應後端，不能僅憑選中按鈕判斷已加速。GPU 裝置編號先用 0（引擎列出的第一個裝置）；多顯示卡需要按該引擎的裝置順序確認，不能照抄工作管理員編號。CPU 執行緒先保留 2，再結合錄音和辨識時的負載調整。",
-            "CPU explicitly disables GPU use. Auto tries a GPU available to the selected engine and permits CPU fallback. Vulkan require the engine to report the matching backend; selecting an option alone does not prove acceleration. Start with GPU device 0, the first device in the engine's own list. For multiple GPUs, confirm that list instead of copying Task Manager numbers. Keep CPU threads at 2 initially, then adjust for your recording and transcription workload."));
+        Section(page, T("方法二：自己下载（只在没有附带程序时需要）", "方法二：自己下載（只在沒有附帶程式時需要）", "Method 2: Download it yourself (only without a bundled engine)"));
+        Step(page, 1, T("点下面的按钮，浏览器会打开官方下载页（GitHub 网站）。",
+            "點下面的按鈕，瀏覽器會開啟官方下載頁（GitHub 網站）。",
+            "Click the button below. Your browser opens the official download page on GitHub."));
+        Link(page, T("打开识别程序下载页", "開啟辨識程式下載頁", "Open the engine download page"), OfficialPage.Releases);
+        Step(page, 2, T("把网页往下翻，找到「Assets」，点 whisper-bin-x64.zip 下载。名字不一样的不要选。",
+            "把網頁往下捲，找到「Assets」，點 whisper-bin-x64.zip 下載。名稱不一樣的不要選。",
+            "Scroll down to Assets and click whisper-bin-x64.zip to download it. Do not pick files with other names."),
+            Picture(DownloadListPicture("Assets",
+                (ZipGeometry, "whisper-bin-x64.zip", T("选这个", "選這個", "Choose this"), Mark.Good),
+                (ZipGeometry, "whisper-bin-Win32.zip", T("32 位旧电脑用，不要选", "32 位元舊電腦用，不要選", "For old 32-bit PCs, skip"), Mark.Bad),
+                (ZipGeometry, "Source code (zip)", T("源代码，不要选", "原始碼，不要選", "Source code, skip"), Mark.Bad)),
+                T("示意：下载页上的文件列表", "示意：下載頁上的檔案清單", "Picture: the file list on the download page")));
+        Step(page, 3, T("下载好以后，在这个压缩包上点右键，选「全部解压缩…」，放到一个不会被删掉的文件夹，例如「文档」里的 Whisper 文件夹。",
+            "下載好以後，在這個壓縮檔上按右鍵，選「全部解壓縮…」，放到一個不會被刪掉的資料夾，例如「文件」裡的 Whisper 資料夾。",
+            "When it has downloaded, right-click the ZIP file, choose Extract All…, and pick a folder you will keep, such as a Whisper folder in Documents."),
+            Picture(ContextMenuPicture("whisper-bin-x64.zip", T("打开", "開啟", "Open"), T("全部解压缩…", "全部解壓縮…", "Extract All…"), T("复制", "複製", "Copy")),
+                T("示意：右键菜单", "示意：右鍵選單", "Picture: the right-click menu")));
+        Step(page, 4, T("回到 ProjectEcho，点「选择 whisper-cli.exe…」，打开刚才解压出来的文件夹 → Release，选中 whisper-cli.exe。",
+            "回到 ProjectEcho，點「選擇 whisper-cli.exe…」，開啟剛才解壓縮出來的資料夾 → Release，選取 whisper-cli.exe。",
+            "Back in ProjectEcho, click Choose whisper-cli.exe…, open the extracted folder → Release, and select whisper-cli.exe."));
+        page.Children.Add(Note(T("整个文件夹要放在一起", "整個資料夾要放在一起", "Keep the whole folder together"),
+            T("不要只复制 whisper-cli.exe，也不要直接在压缩包里打开它，否则程序会缺文件。",
+            "不要只複製 whisper-cli.exe，也不要直接在壓縮檔裡開啟它，否則程式會缺檔案。",
+            "Do not copy whisper-cli.exe on its own or open it inside the ZIP; the engine would miss files it needs."), NoteKind.Warn));
 
-        Section(page, T("如果打不开或识别失败", "如果無法開啟或辨識失敗", "If the engine does not start or transcription fails"));
-        Text(page, T(@"• 提示缺少 DLL：重新完整解压正确的 x64 包，并保留程序旁全部文件；如缺 Microsoft Visual C++ 运行库，请向 IT 或微软官网求助，不要随意找单个 DLL。
-• 提示 Vulkan 后端不匹配或没有 GPU：确认选的程序确实包含该后端、设备编号有效、驱动兼容；可主动改回 CPU 完成识别。
-• 提示内存或显存不足：先换较小模型；显存不足时可尝试 CPU。不要假定同一显卡能运行所有模型。
-• 程序路径失效：如果移动过文件夹，重新选择其中的 whisper-cli.exe。",
-            @"• 提示缺少 DLL：重新完整解壓縮正確的 x64 包，並保留程式旁全部檔案；如缺 Microsoft Visual C++ 執行階段程式庫，請向 IT 或微軟官網求助，不要隨意找單個 DLL。
-• 提示 Vulkan 後端不符或沒有 GPU：確認選的程式確實包含該後端、裝置編號有效、驅動程式相容；可主動改回 CPU 完成辨識。
-• 提示記憶體或顯示記憶體不足：先換較小模型；顯示記憶體不足時可嘗試 CPU。不要假定同一顯示卡能執行所有模型。
-• 程式路徑失效：如果移動過資料夾，重新選擇其中的 whisper-cli.exe。",
-            @"• Missing DLL: extract the correct x64 archive again and keep all files together. If Microsoft Visual C++ runtime is missing, use Microsoft’s official site or ask IT, rather than fetching individual DLLs.
-• Missing or mismatched Vulkan backend: check the engine build, device number, and driver compatibility. You can explicitly switch to CPU to continue.
-• Not enough memory or VRAM: use a smaller model. For a VRAM limit, CPU may be an alternative. A GPU is not guaranteed to fit every model.
-• Missing program path: if you moved the folder, select whisper-cli.exe again from its new location."));
+        Section(page, T("「识别硬件」选哪个？", "「識別硬體」選哪個？", "Recognition hardware: which one?"));
+        page.Children.Add(Picture(SegmentedPicture(1, T("CPU（兼容模式）", "CPU（相容模式）", "CPU (compatibility)"),
+            T("自动（允许 CPU）", "自動（允許 CPU）", "Automatic (allows CPU)"), T("Vulkan（AMD / Intel / NVIDIA）", "Vulkan（AMD / Intel / NVIDIA）", "Vulkan (AMD / Intel / NVIDIA)")),
+            T("示意：不确定就选第一个", "示意：不確定就選第一個", "Picture: when unsure, choose the first")));
+        Bullets(page,
+            T("不确定就选「CPU」，所有电脑都能用。", "不確定就選「CPU」，所有電腦都能用。", "When unsure, choose CPU. It works on every computer."),
+            T("电脑有独立显卡、又想快一些，可以试「Vulkan」。完整版会自动换成显卡用的程序；自己下载的普通版本只能用 CPU。",
+              "電腦有獨立顯示卡、又想快一些，可以試「Vulkan」。完整版會自動換成顯示卡用的程式；自己下載的普通版本只能用 CPU。",
+              "With a dedicated graphics card you can try Vulkan for more speed. The complete package switches to its graphics engine by itself; a version you downloaded yourself uses CPU only."),
+            T("用 Vulkan 识别失败时，改回「CPU」再点一次开始就行。", "用 Vulkan 辨識失敗時，改回「CPU」再點一次開始就行。", "If Vulkan fails, switch back to CPU and start again."),
+            T("「CPU 线程」保持 2，「GPU 设备编号」保持 0，不用改。", "「CPU 執行緒」保持 2，「GPU 裝置編號」保持 0，不用改。", "Leave CPU threads at 2 and GPU device index at 0."));
+
+        Section(page, T("遇到问题怎么办", "遇到問題怎麼辦", "If something goes wrong"));
+        Question(page, T("提示找不到程序", "提示找不到程式", "It says the engine cannot be found"),
+            T("多半是移动过文件夹。照「方法一」重新选一次 whisper-cli.exe。", "多半是移動過資料夾。照「方法一」重新選一次 whisper-cli.exe。",
+            "The folder was probably moved. Choose whisper-cli.exe again as in Method 1."));
+        Question(page, T("提示缺少 DLL，或者程序打不开", "提示缺少 DLL，或者程式打不開", "It reports a missing DLL or will not start"),
+            T("把下载的压缩包重新「全部解压缩」一次，整个文件夹放在一起，再重新选择 whisper-cli.exe。",
+            "把下載的壓縮檔重新「全部解壓縮」一次，整個資料夾放在一起，再重新選擇 whisper-cli.exe。",
+            "Extract the downloaded ZIP again, keep the whole folder together, and choose whisper-cli.exe again."));
+        Question(page, T("识别很慢", "辨識很慢", "Recognition is slow"),
+            T("用 CPU 识别长录音需要一些时间，可以先拿一段短录音试。电脑有独立显卡时可以试 Vulkan，或在「模型文件」页换一个小一点的模型。",
+            "用 CPU 辨識長錄音需要一些時間，可以先拿一段短錄音試。電腦有獨立顯示卡時可以試 Vulkan，或在「模型檔案」頁換一個小一點的模型。",
+            "Long recordings take a while on CPU; try a short one first. With a dedicated graphics card try Vulkan, or pick a smaller model on the Model tab."));
         return page;
     }
 
     private StackPanel BuildModelPage()
     {
         var page = new StackPanel();
-        Section(page, T("第一步：先选多语言 base 模型", "第一步：先選多語言 base 模型", "Step 1: Start with the multilingual base model"));
-        Text(page, T("模型是一个 .bin 文件，不是需要双击安装的程序。第一次建议用 ggml-base.bin 跑通流程；它包含中文等多语言支持。名字里的 .en 表示仅英文，所以中文或中英混合会议不要选 ggml-base.en.bin。",
-            "模型是一個 .bin 檔案，不是需要按兩下安裝的程式。第一次建議用 ggml-base.bin 跑通流程；它包含中文等多語言支援。名稱裡的 .en 表示僅英文，所以中文或中英混合會議不要選 ggml-base.en.bin。",
-            "A model is a .bin file, not an installer to double-click. Start with ggml-base.bin to check your setup. It supports multiple languages, including Chinese. The .en suffix means English-only, so do not select ggml-base.en.bin for Chinese or mixed Chinese/English meetings."));
-        Text(page, T("跑通以后，可以分别试 ggml-small.bin、ggml-large-v3-turbo.bin 或 ggml-large-v3.bin。它们需要不同的磁盘、内存和运算资源；大模型不保证每段录音都更准确，速度也取决于硬件。用同一段短录音比较公司名、数字、否定句和中英切换，再决定日常使用哪一个。",
-            "跑通以後，可以分別試 ggml-small.bin、ggml-large-v3-turbo.bin 或 ggml-large-v3.bin。它們需要不同的磁碟、記憶體和運算資源；大模型不保證每段錄音都更準確，速度也取決於硬體。用同一段短錄音比較公司名稱、數字、否定句和中英切換，再決定日常使用哪一個。",
-            "After a successful test, you can compare ggml-small.bin, ggml-large-v3-turbo.bin, and ggml-large-v3.bin. They have different storage, memory, and processing needs. A larger model does not guarantee better results on every recording; speed also depends on hardware. Compare company names, numbers, negations, and language switches on the same short recording before choosing your everyday model."));
+        if (bundled)
+        {
+            page.Children.Add(Note(T("完整版已经自带多语言模型（base），通常什么都不用做。", "完整版已經內建多語言模型（base），通常什麼都不用做。",
+                "The complete package already includes the multilingual base model. Usually there is nothing to do."),
+                T("「模型」一栏已经填好，能识别中文、英文和中英混合。想更准时，再看下面的「换一个更大的模型」。",
+                "「模型」一欄已經填好，能辨識中文、英文和中英混合。想更準時，再看下面的「換一個更大的模型」。",
+                "The Model row is already filled in and handles Chinese, English and a mix of both. For better accuracy, see Use a larger model below."), NoteKind.Good));
+            page.Children.Add(Picture(SettingsRowPicture(T("模型", "模型", "Model"), @"…\ProjectEcho\Models\ggml-base.bin",
+                T("选择本地模型…", "選擇本地模型…", "Choose local model…"), highlightButton: false),
+                T("示意：已经配好的「模型」一栏", "示意：已經設定好的「模型」一欄", "Picture: a Model row that is already set up")));
+        }
 
-        Section(page, T("第二步：手动下载真正的模型文件", "第二步：手動下載真正的模型檔案", "Step 2: Download the actual model file"));
-        Text(page, T("打开下方官方模型库，在 Files / Files and versions 文件列表找到 ggml-base.bin，点击文件名，再点下载图标或 Download。等浏览器显示下载完成，把文件放在固定的本地文件夹，例如 Whisper\\models。",
-            "開啟下方官方模型庫，在 Files / Files and versions 檔案列表找到 ggml-base.bin，點擊檔名，再點下載圖示或 Download。等瀏覽器顯示下載完成，將檔案放在固定的本機資料夾，例如 Whisper\\models。",
-            "Open the official model repository below. Under Files / Files and versions, find ggml-base.bin, open it, and choose the download icon or Download. Wait until the browser says the download is complete, then keep the file in a stable local folder, such as Whisper\\models."));
-        Link(page, T("打开官方模型文件列表（Hugging Face）", "開啟官方模型檔案列表（Hugging Face）", "Open the official model files (Hugging Face)"), OfficialPage.Models);
-        Link(page, T("查看官方模型格式与列表说明（GitHub）", "查看官方模型格式與列表說明（GitHub）", "Read the official model format guide (GitHub)"), OfficialPage.ModelGuide);
-        Text(page, T("需要的是 whisper.cpp 使用的 ggml-….bin 文件。不要用“网页另存为”保存出来的 HTML，不要选还未下载完成的 .crdownload / .part 文件，也不要选 ZIP、OpenAI 的 .pt 或 GGUF 模型。更改文件后缀不会转换模型格式。不要下载以 for-tests- 开头的测试文件，它们没有真正的模型权重。",
-            "需要的是 whisper.cpp 使用的 ggml-….bin 檔案。不要用「網頁另存新檔」儲存出來的 HTML，不要選尚未下載完成的 .crdownload / .part 檔案，也不要選 ZIP、OpenAI 的 .pt 或 GGUF 模型。更改副檔名不會轉換模型格式。不要下載以 for-tests- 開頭的測試檔案，它們沒有真正的模型權重。",
-            "You need a ggml-….bin file for whisper.cpp. Do not use an HTML page saved with Save Page As, an unfinished .crdownload / .part download, a ZIP archive, an OpenAI .pt file, or a GGUF model. Renaming the extension does not convert a model. Avoid files starting with for-tests-; those do not contain real model weights."));
+        Section(page, T("模型是什么？", "模型是什麼？", "What is a model?"));
+        Paragraph(page, T("模型是一个名字以 .bin 结尾的大文件，相当于识别程序的「大脑」。它不用安装，只要在 ProjectEcho 里选中。模型越大一般越准，也越慢、越占内存。",
+            "模型是一個名稱以 .bin 結尾的大檔案，相當於辨識程式的「大腦」。它不用安裝，只要在 ProjectEcho 裡選取。模型越大一般越準，也越慢、越佔記憶體。",
+            "A model is a large file whose name ends in .bin: the engine's \"brain\". It needs no installation; you only choose it in ProjectEcho. Larger models are usually more accurate, but slower and need more memory."));
 
-        Section(page, T("第三步：在 ProjectEcho 中选择文件", "第三步：在 ProjectEcho 中選擇檔案", "Step 3: Select the file in ProjectEcho"));
-        Text(page, T("回到本地识别页面，点击“选择模型”，选刚才下载完成的 .bin 文件。确认程序路径和模型路径都显示了真实文件，再阅读并勾选模型来源与许可确认；本场选项在开始识别时保留，“保存为默认配置”只用于新会议。以后如果移动或删除模型，需要重新选择文件；不用填写 SHA-256 比对值。",
-            "回到本機辨識頁面，點擊「選擇模型」，選剛才下載完成的 .bin 檔案。確認程式路徑和模型路徑都顯示了真實檔案，再閱讀並勾選模型來源與授權確認；本場選項在開始辨識時保留，「儲存為預設設定」只用於新會議。以後如果移動或刪除模型，需要重新選擇檔案；不用填寫 SHA-256 比對值。",
-            "Return to Local transcription and choose the downloaded .bin model. Check that both the engine and model paths point to real files, review and acknowledge the model's source and license. Starting recognition retains the settings for this meeting; Save as default applies them only to new meetings. If you later move or delete the model, select it again. You do not need to enter a SHA-256 comparison value."));
+        Section(page, T("换一个更大的模型", "換一個更大的模型", "Use a larger model"));
+        page.Children.Add(Picture(ModelTablePicture(),
+            T("示意：常用的四个模型（从上到下越来越大）", "示意：常用的四個模型（從上到下越來越大）", "Picture: four common models, from small to large")));
+        page.Children.Add(Note(T("名字里带 .en 的只认英文", "名稱裡帶 .en 的只認英文", "Names with .en are English-only"),
+            T("例如 ggml-small.en.bin。中文或中英混合的会议，不要选这种。", "例如 ggml-small.en.bin。中文或中英混合的會議，不要選這種。",
+            "For example ggml-small.en.bin. Do not choose these for Chinese or mixed-language meetings."), NoteKind.Warn));
 
-        Section(page, T("第四步：语言与电话会提示词", "第四步：語言與電話會提示詞", "Step 4: Language and earnings-call hints"));
-        Text(page, T("auto = 自动判断语言；zh = 中文；en = 英文。中文或中英混合内容需要多语言模型。自动检测也可能判断错误，识别后应核对原音频。",
-            "auto = 自動判斷語言；zh = 中文；en = 英文。中文或中英混合內容需要多語言模型。自動偵測也可能判斷錯誤，辨識後應核對原音訊。",
-            "auto detects the language; zh selects Chinese; en selects English. Chinese and mixed-language recordings require a multilingual model. Automatic detection can still be wrong, so check the transcript against the audio."));
-        Text(page, T("初始提示词可留空，也可以写少量公司名、人名、ticker 和行业术语。例如：\n腾讯 Tencent，0700.HK，TCEHY；王先生；EBITDA，自由现金流，毛利率。\n用真实相关的短词即可，不必写长篇会议背景或要求模型编造内容。模型有自己的 token 上限，提示词不是强制词典，也不保证数字、人名或术语准确。",
-            "初始提示詞可留空，也可以寫少量公司名稱、人名、ticker 和產業術語。例如：\n騰訊 Tencent，0700.HK，TCEHY；王先生；EBITDA，自由現金流，毛利率。\n使用真實相關的短詞即可，不必寫長篇會議背景或要求模型編造內容。模型有自己的 token 上限，提示詞不是強制詞典，也不保證數字、人名或術語準確。",
-            "Initial prompt is optional. Add a few relevant company names, people's names, tickers, or industry terms. For example:\nTencent, 0700.HK, TCEHY; Mr. Wang; EBITDA, free cash flow, gross margin.\nKeep it short and relevant. You do not need a long meeting brief or instructions to invent content. The model has its own token limit. A prompt is not a mandatory dictionary and does not guarantee accurate names, numbers, or terminology."));
+        Section(page, T("下载并选择模型", "下載並選擇模型", "Download and choose a model"));
+        Step(page, 1, T("点下面的按钮，浏览器会打开官方模型页（Hugging Face 网站）。",
+            "點下面的按鈕，瀏覽器會開啟官方模型頁（Hugging Face 網站）。",
+            "Click the button below. Your browser opens the official model page on Hugging Face."));
+        Link(page, T("打开模型下载页", "開啟模型下載頁", "Open the model download page"), OfficialPage.Models);
+        Step(page, 2, T("在文件列表里找到想要的文件（例如 ggml-small.bin），点它右边的下载箭头。",
+            "在檔案清單裡找到想要的檔案（例如 ggml-small.bin），點它右邊的下載箭頭。",
+            "Find the file you want in the list (for example ggml-small.bin) and click the download arrow on its right."),
+            Picture(DownloadListPicture("Files",
+                (FileGeometry, "ggml-small.bin", T("点右边的箭头下载", "點右邊的箭頭下載", "Click the arrow to download"), Mark.Good),
+                (FileGeometry, "ggml-small.en.bin", T("只认英文，不要选", "只認英文，不要選", "English-only, skip"), Mark.Bad)),
+                T("示意：模型页上的文件列表", "示意：模型頁上的檔案清單", "Picture: the file list on the model page")));
+        Step(page, 3, T("等浏览器显示下载完成，把文件放到一个固定的文件夹，例如「文档」里的 Whisper\\models。",
+            "等瀏覽器顯示下載完成，把檔案放到一個固定的資料夾，例如「文件」裡的 Whisper\\models。",
+            "Wait until the browser says the download is complete, then keep the file in a fixed folder, such as Whisper\\models in Documents."));
+        Step(page, 4, T("回到 ProjectEcho，点「模型」一栏右边的「选择本地模型…」，选中这个 .bin 文件。",
+            "回到 ProjectEcho，點「模型」一欄右邊的「選擇本地模型…」，選取這個 .bin 檔案。",
+            "Back in ProjectEcho, click Choose local model… in the Model row and select the .bin file."),
+            Picture(SettingsRowPicture(T("模型", "模型", "Model"), T("未配置模型", "未配置模型", "No model configured"),
+                T("选择本地模型…", "選擇本地模型…", "Choose local model…"), highlightButton: true),
+                T("示意：点亮框里的按钮", "示意：點亮框裡的按鈕", "Picture: click the highlighted button")));
+        Step(page, 5, T("勾选下面那一行「我已核对该程序和模型来源可信……」，就可以开始识别了。",
+            "勾選下面那一行「我已核對該程序和模型來源可信……」，就可以開始辨識了。",
+            "Tick the line below it that confirms the engine and model come from a source you trust. Then you can start."));
+        page.Children.Add(Note(T("还没下载完的文件不能用", "還沒下載完的檔案不能用", "Unfinished downloads cannot be used"),
+            T("下载中的文件名会以 .crdownload 或 .part 结尾，等它变成 .bin 再选。",
+            "下載中的檔名會以 .crdownload 或 .part 結尾，等它變成 .bin 再選。",
+            "While downloading, the name ends in .crdownload or .part. Wait until it ends in .bin."), NoteKind.Tip));
 
-        Section(page, T("第五步：开始识别并比较版本", "第五步：開始辨識並比較版本", "Step 5: Transcribe and compare versions"));
-        Text(page, T("先选一场已保存的短录音，主动点击开始本地识别。首次加载模型可能需要等待。更换模型或提示词后再次识别，会产生新版本，旧识别和人工校订仍然保留。回听或字幕校订时，用版本选择框切换比较。识别成功只表示结果已保存，金融数字、否定句与人名仍需结合录音核对。",
-            "先選一場已儲存的短錄音，主動點擊開始本機辨識。首次載入模型可能需要等待。更換模型或提示詞後再次辨識，會產生新版本，舊辨識和人工校訂仍然保留。回聽或字幕校訂時，使用版本選擇框切換比較。辨識成功只表示結果已儲存，財務數字、否定句與人名仍需結合錄音核對。",
-            "Choose a short saved recording and start local transcription yourself. The first model load may take time. Running another model or prompt creates a new version and preserves earlier results and manual corrections. Use the version selector during playback or subtitle review to compare them. Success means the result was saved; check financial figures, negations, and names against the recording."));
+        Section(page, T("语言和识别提示词", "語言和辨識提示詞", "Language and prompt"));
+        Bullets(page,
+            T("「语言」：中文会议选「中文」；中英混合或不确定，选「自动」。", "「語言」：中文會議選「中文」；中英混合或不確定，選「自動」。",
+              "Language: choose Chinese for Chinese meetings; Auto for mixed or unknown languages."),
+            T("「识别提示词」可以不填。想让公司名、人名、专业词写得更准，就写几个会议里会出现的词，用逗号隔开，例如：腾讯, 0700.HK, 毛利率, EBITDA。",
+              "「辨識提示詞」可以不填。想讓公司名稱、人名、專業詞寫得更準，就寫幾個會議裡會出現的詞，用逗號隔開，例如：騰訊, 0700.HK, 毛利率, EBITDA。",
+              "The prompt is optional. To help with company names, people's names and terms, list a few words that will come up, separated by commas, for example: Tencent, 0700.HK, gross margin, EBITDA."));
 
-        Section(page, T("常见模型问题", "常見模型問題", "Common model problems"));
-        Text(page, T(@"• 找不到模型：检查文件是否移动、仍在下载，或者选成了快捷方式；重新选择实际 .bin 文件。
-• 模型无法加载：确认是完整下载的 whisper.cpp ggml 模型，而不是网页、压缩包或其他格式。
-• 大模型运行很慢或内存不足：先换 base / small 并用短录音测试；显卡是否可用仍取决于识别程序的后端。
-• 中文结果异常：确认模型名不含 .en，再检查语言设置、录音质量及提示词，保留旧版本便于比较。",
-            @"• 找不到模型：檢查檔案是否移動、仍在下載，或是否選成了捷徑；重新選擇實際 .bin 檔案。
-• 模型無法載入：確認是完整下載的 whisper.cpp ggml 模型，而不是網頁、壓縮包或其他格式。
-• 大模型執行很慢或記憶體不足：先換 base / small 並用短錄音測試；顯示卡是否可用仍取決於辨識程式的後端。
-• 中文結果異常：確認模型名稱不含 .en，再檢查語言設定、錄音品質及提示詞，保留舊版本以便比較。",
-            @"• Model not found: check whether the file was moved, is still downloading, or is only a shortcut. Select the actual .bin file again.
-• Model will not load: make sure the download is complete and uses the whisper.cpp ggml format, not a web page, archive, or another model format.
-• Large model is slow or exceeds memory: try base / small on a short recording first. GPU use still depends on the selected engine's backend.
-• Poor Chinese results: check that the model name has no .en suffix, then review the language, recording quality, and prompt. Keep earlier versions for comparison."));
+        Section(page, T("遇到问题怎么办", "遇到問題怎麼辦", "If something goes wrong"));
+        Question(page, T("提示找不到模型", "提示找不到模型", "It says the model cannot be found"),
+            T("模型文件可能被移动或删除了。点「选择本地模型…」重新选一次。", "模型檔案可能被移動或刪除了。點「選擇本地模型…」重新選一次。",
+            "The model file was probably moved or deleted. Click Choose local model… and choose it again."));
+        Question(page, T("提示模型无法加载", "提示模型無法載入", "It says the model cannot be loaded"),
+            T("文件可能没下载完整，或者不是 ggml 开头的 .bin 文件。重新下载一次。", "檔案可能沒下載完整，或者不是 ggml 開頭的 .bin 檔案。重新下載一次。",
+            "The download may be incomplete, or the file is not a ggml … .bin model. Download it again."));
+        Question(page, T("中文被识别成英文", "中文被辨識成英文", "Chinese comes out as English"),
+            T("确认模型名字里没有 .en，再把「语言」改成「中文」。", "確認模型名稱裡沒有 .en，再把「語言」改成「中文」。",
+            "Check that the model name has no .en, then set Language to Chinese."));
+        Question(page, T("很慢，或者提示内存不足", "很慢，或者提示記憶體不足", "Slow, or out of memory"),
+            T("换一个小一点的模型（base 或 small）。", "換一個小一點的模型（base 或 small）。", "Use a smaller model (base or small)."));
         return page;
     }
+
+    // —— Text blocks ——
 
     private void Section(Panel page, string text)
     {
         var heading = new TextBlock
         {
-            Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 17, FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, page.Children.Count == 0 ? 0 : 14, 0, 8)
+            Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 15.5, FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, page.Children.Count == 0 ? 0 : 20, 0, 8)
         };
         heading.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush"); page.Children.Add(heading);
     }
 
-    private static void Text(Panel page, string text)
+    private static TextBlock Paragraph(string text, double bottom = 10)
     {
-        var paragraph = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, LineHeight = 23, Margin = new Thickness(0, 0, 0, 10) };
-        paragraph.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush"); page.Children.Add(paragraph);
+        var paragraph = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, LineHeight = 22, Margin = new Thickness(0, 0, 0, bottom) };
+        paragraph.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+        return paragraph;
+    }
+
+    private static void Paragraph(Panel page, string text) => page.Children.Add(Paragraph(text));
+
+    private static void Bullets(Panel page, params string[] lines)
+    {
+        foreach (string line in lines)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var dot = new Ellipse { Width = 5, Height = 5, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 9, 0, 0) };
+            dot.SetResourceReference(Shape.FillProperty, "AccentBrush");
+            var text = Paragraph(line, 0); Grid.SetColumn(text, 1);
+            row.Children.Add(dot); row.Children.Add(text);
+            page.Children.Add(row);
+        }
+    }
+
+    private static void Step(Panel page, int number, string text, UIElement? picture = null)
+    {
+        var row = new Grid { Margin = new Thickness(0, 2, 0, 10) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.Children.Add(Badge(number));
+        var body = new StackPanel(); Grid.SetColumn(body, 1);
+        body.Children.Add(Paragraph(text, 0));
+        if (picture is not null) { if (picture is FrameworkElement element) element.Margin = new Thickness(0, 10, 0, 0); body.Children.Add(picture); }
+        row.Children.Add(body);
+        page.Children.Add(row);
+    }
+
+    private static void Question(Panel page, string question, string answer)
+    {
+        var box = new Border { CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8) };
+        box.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        box.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = question, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 3) });
+        var reply = Paragraph(answer, 0); reply.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        stack.Children.Add(reply);
+        box.Child = stack;
+        page.Children.Add(box);
+    }
+
+    private enum NoteKind { Good, Tip, Warn }
+
+    private static Border Note(string heading, string text, NoteKind kind)
+    {
+        var box = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 11, 14, 11), Margin = new Thickness(0, 2, 0, 12) };
+        box.SetResourceReference(Border.BackgroundProperty, kind switch { NoteKind.Good => "OkSoftBrush", NoteKind.Warn => "DangerSoftBrush", _ => "AccentTintBrush" });
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var icon = new Path
+        {
+            Data = (Geometry)Application.Current.FindResource(kind switch { NoteKind.Good => "IconCheck", NoteKind.Warn => "IconWarning", _ => "IconClock" }),
+            StrokeThickness = 1.8, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+            Stretch = Stretch.Uniform, Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 0)
+        };
+        string ink = kind switch { NoteKind.Good => "OkTextBrush", NoteKind.Warn => "DangerTextBrush", _ => "AccentInkBrush" };
+        icon.SetResourceReference(Shape.StrokeProperty, ink);
+        var stack = new StackPanel(); Grid.SetColumn(stack, 1);
+        var title = new TextBlock { Text = heading, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        title.SetResourceReference(TextBlock.ForegroundProperty, ink);
+        stack.Children.Add(title);
+        if (!string.IsNullOrEmpty(text)) { var body = Paragraph(text, 0); body.Margin = new Thickness(0, 3, 0, 0); stack.Children.Add(body); }
+        grid.Children.Add(icon); grid.Children.Add(stack);
+        box.Child = grid;
+        return box;
+    }
+
+    // —— Pictures: simplified drawings of what the user will see. They follow the theme and the interface language. ——
+
+    private static Border Badge(int number)
+    {
+        var badge = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, -1, 0, 0) };
+        badge.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+        var digit = new TextBlock { Text = number.ToString(System.Globalization.CultureInfo.InvariantCulture), FontWeight = FontWeights.Bold, FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        digit.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
+        badge.Child = digit;
+        return badge;
+    }
+
+    private StackPanel Picture(UIElement drawing, string caption)
+    {
+        var frame = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 14, 16, 14), Child = drawing };
+        frame.SetResourceReference(Border.BackgroundProperty, "WellBrush");
+        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        stack.Children.Add(frame);
+        var label = new TextBlock { Text = caption, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 5, 0, 0) };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "FaintBrush");
+        stack.Children.Add(label);
+        return stack;
+    }
+
+    private static Path Glyph(Geometry data, string brush, double size = 16)
+    {
+        var path = new Path
+        {
+            Data = data, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+            Stretch = Stretch.Uniform, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center
+        };
+        path.SetResourceReference(Shape.StrokeProperty, brush);
+        return path;
+    }
+
+    private static Border Surface(UIElement child, Thickness padding)
+    {
+        var surface = new Border { CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), Padding = padding, Child = child, SnapsToDevicePixels = true };
+        surface.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        surface.SetResourceReference(Border.BorderBrushProperty, "ControlBorderBrush");
+        return surface;
+    }
+
+    private static Border MockButton(string text, bool highlighted)
+    {
+        var label = new TextBlock { Text = text, FontSize = 12, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+        var button = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(highlighted ? 2 : 1), Padding = new Thickness(10, 4, 10, 4), Child = label, VerticalAlignment = VerticalAlignment.Center };
+        button.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        button.SetResourceReference(Border.BorderBrushProperty, highlighted ? "AccentBrush" : "ControlBorderBrush");
+        if (highlighted) label.FontWeight = FontWeights.SemiBold;
+        return button;
+    }
+
+    // Recording-free diagram of the idea: the recording goes through engine + model and comes out as subtitles.
+    private UIElement FlowPicture()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 0) };
+        UIElement Box(Geometry icon, string text, bool accent = false)
+        {
+            var stack = new StackPanel { Orientation = Orientation.Horizontal };
+            stack.Children.Add(Glyph(icon, accent ? "AccentInkBrush" : "MutedBrush", 15));
+            stack.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap });
+            var box = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(11, 6, 12, 6), Child = stack, BorderThickness = new Thickness(1) };
+            box.SetResourceReference(Border.BackgroundProperty, accent ? "AccentTintBrush" : "SurfaceBrush");
+            box.SetResourceReference(Border.BorderBrushProperty, accent ? "AccentBrush" : "LineBrush");
+            return box;
+        }
+        UIElement Arrow() => new TextBlock { Text = "→", FontSize = 15, Margin = new Thickness(9, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
+        UIElement Plus() => new TextBlock { Text = "+", FontSize = 15, Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(Box(MicGeometry, T("录音", "錄音", "Recording")));
+        row.Children.Add(Arrow());
+        row.Children.Add(Box(GearGeometry, T("识别程序", "辨識程式", "Engine"), accent: true));
+        row.Children.Add(Plus());
+        row.Children.Add(Box(BookGeometry, T("模型文件", "模型檔案", "Model"), accent: true));
+        row.Children.Add(Arrow());
+        row.Children.Add(Box(BubbleGeometry, T("文字和字幕", "文字和字幕", "Text and subtitles")));
+        return row;
+    }
+
+    // One settings row as it appears on the Recognize & import page.
+    private static UIElement SettingsRowPicture(string label, string value, string button, bool highlightButton)
+    {
+        var row = new DockPanel { LastChildFill = true, MinHeight = 34 };
+        var name = new TextBlock { Text = label, Width = 48, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
+        DockPanel.SetDock(name, Dock.Left); row.Children.Add(name);
+        var action = MockButton(button, highlightButton); action.Margin = new Thickness(10, 0, 0, 0);
+        DockPanel.SetDock(action, Dock.Right); row.Children.Add(action);
+        var path = new TextBlock { Text = value, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+        path.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        row.Children.Add(path);
+        return Surface(row, new Thickness(14, 6, 8, 6));
+    }
+
+    private enum Mark { Good, Bad, Faded }
+
+    private static UIElement FileRow(Geometry icon, string name, string note, Mark mark)
+    {
+        var row = new DockPanel { LastChildFill = true, MinHeight = 32 };
+        var tag = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        if (mark != Mark.Faded) tag.Children.Add(Glyph(mark == Mark.Good ? (Geometry)Application.Current.FindResource("IconCheck") : CrossGeometry,
+            mark == Mark.Good ? "OkTextBrush" : "DangerTextBrush", 12));
+        var noteText = new TextBlock { Text = note, FontSize = 12, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
+        noteText.SetResourceReference(TextBlock.ForegroundProperty, mark switch { Mark.Good => "OkTextBrush", Mark.Bad => "DangerTextBrush", _ => "FaintBrush" });
+        if (mark == Mark.Good) noteText.FontWeight = FontWeights.SemiBold;
+        tag.Children.Add(noteText);
+        DockPanel.SetDock(tag, Dock.Right); row.Children.Add(tag);
+        var file = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        file.Children.Add(Glyph(icon, mark == Mark.Good ? "TextBrush" : "FaintBrush", 15));
+        var title = new TextBlock { Text = name, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+        if (mark == Mark.Good) title.FontWeight = FontWeights.SemiBold;
+        else title.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+        file.Children.Add(title);
+        row.Children.Add(file);
+        var line = new Border { Child = row, CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 2, 10, 2), BorderThickness = new Thickness(mark == Mark.Good ? 2 : 0), Margin = new Thickness(0, 2, 0, 2) };
+        if (mark == Mark.Good)
+        {
+            line.SetResourceReference(Border.BackgroundProperty, "OkSoftBrush");
+            line.SetResourceReference(Border.BorderBrushProperty, "OkBrush");
+        }
+        if (mark == Mark.Bad) row.Opacity = 0.75;
+        return line;
+    }
+
+    // A file window opened at <path>, with its files.
+    private static UIElement FilePickerPicture(string[] path, params (Geometry Icon, string Name, string Note, Mark Mark)[] files)
+    {
+        var stack = new StackPanel();
+        var crumbs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 8) };
+        crumbs.Children.Add(Glyph((Geometry)Application.Current.FindResource("IconFolder"), "MutedBrush", 14));
+        for (int index = 0; index < path.Length; index++)
+        {
+            if (index > 0) crumbs.Children.Add(new TextBlock { Text = "›", Margin = new Thickness(7, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center });
+            var part = new TextBlock { Text = path[index], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(index == 0 ? 7 : 0, 0, 0, 0) };
+            if (index == path.Length - 1) part.FontWeight = FontWeights.SemiBold;
+            crumbs.Children.Add(part);
+        }
+        stack.Children.Add(crumbs);
+        foreach (var file in files) stack.Children.Add(FileRow(file.Icon, file.Name, file.Note, file.Mark));
+        return Surface(stack, new Thickness(10, 10, 10, 8));
+    }
+
+    // A web page's file list under <heading>, each file with a download arrow.
+    private static UIElement DownloadListPicture(string heading, params (Geometry Icon, string Name, string Note, Mark Mark)[] files)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = heading, FontWeight = FontWeights.SemiBold, FontSize = 13.5, Margin = new Thickness(2, 0, 0, 8) });
+        foreach (var file in files)
+        {
+            var line = new DockPanel { LastChildFill = true };
+            var arrow = Glyph(DownloadGeometry, file.Mark == Mark.Good ? "OkTextBrush" : "FaintBrush", 14);
+            arrow.Margin = new Thickness(8, 0, 2, 0);
+            DockPanel.SetDock(arrow, Dock.Right); line.Children.Add(arrow);
+            line.Children.Add(FileRow(file.Icon, file.Name, file.Note, file.Mark));
+            stack.Children.Add(line);
+        }
+        return Surface(stack, new Thickness(10, 10, 10, 8));
+    }
+
+    // The right-click menu of a file, with the item to choose lit.
+    private static UIElement ContextMenuPicture(string fileName, string first, string chosen, string last)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var file = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(4, 6, 18, 0), Width = 132 };
+        var zip = Glyph(ZipGeometry, "MutedBrush", 34); zip.HorizontalAlignment = HorizontalAlignment.Center;
+        file.Children.Add(zip);
+        file.Children.Add(new TextBlock { Text = fileName, FontSize = 12, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+        row.Children.Add(file);
+        var menu = new StackPanel { Width = 190 };
+        foreach (string item in new[] { first, chosen, last })
+        {
+            var text = new TextBlock { Text = item, VerticalAlignment = VerticalAlignment.Center };
+            var line = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6), Child = text, BorderThickness = new Thickness(item == chosen ? 2 : 0), Margin = new Thickness(0, 1, 0, 1) };
+            if (item == chosen)
+            {
+                text.FontWeight = FontWeights.SemiBold;
+                line.SetResourceReference(Border.BackgroundProperty, "AccentTintBrush");
+                line.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+            }
+            menu.Children.Add(line);
+        }
+        row.Children.Add(Surface(menu, new Thickness(4)));
+        return row;
+    }
+
+    // The hardware choice drawn as the pop-up's three entries, with the recommended one marked.
+    private UIElement SegmentedPicture(int recommended, params string[] choices)
+    {
+        var stack = new StackPanel();
+        for (int index = 0; index < choices.Length; index++)
+        {
+            bool chosen = index + 1 == recommended;
+            var line = new DockPanel { LastChildFill = true };
+            if (chosen)
+            {
+                var hint = new TextBlock { Text = T("不确定就选这个", "不確定就選這個", "Choose this when unsure"), FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                hint.SetResourceReference(TextBlock.ForegroundProperty, "OkTextBrush");
+                DockPanel.SetDock(hint, Dock.Right); line.Children.Add(hint);
+            }
+            var text = new TextBlock { Text = choices[index], VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
+            if (chosen) text.FontWeight = FontWeights.SemiBold;
+            line.Children.Add(text);
+            var row = new Border { Child = line, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6), BorderThickness = new Thickness(chosen ? 2 : 0), Margin = new Thickness(0, 1, 0, 1) };
+            if (chosen)
+            {
+                row.SetResourceReference(Border.BackgroundProperty, "OkSoftBrush");
+                row.SetResourceReference(Border.BorderBrushProperty, "OkBrush");
+            }
+            stack.Children.Add(row);
+        }
+        return Surface(stack, new Thickness(4));
+    }
+
+    // Four common multilingual models with approximate size and when to use them.
+    private UIElement ModelTablePicture()
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.55, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.9, GridUnitType.Star) });
+        string[][] rows =
+        [
+            [T("模型文件", "模型檔案", "Model file"), T("大约大小", "大約大小", "About"), T("适合", "適合", "Good for")],
+            ["ggml-base.bin", "150 MB", bundled ? T("先用它，速度快（完整版已自带）", "先用它，速度快（完整版已內建）", "Start here; fast (included in the complete package)") : T("先用它，速度快", "先用它，速度快", "Start here; fast")],
+            ["ggml-small.bin", "490 MB", T("更准一些，普通电脑也能用", "更準一些，一般電腦也能用", "More accurate; fine on most computers")],
+            ["ggml-large-v3-turbo.bin", "1.6 GB", T("准确度高，适合较新的电脑或有独立显卡", "準確度高，適合較新的電腦或有獨立顯示卡", "High accuracy; for newer computers or a graphics card")],
+            ["ggml-large-v3.bin", "3.1 GB", T("最大最慢，一般用 turbo 就够", "最大最慢，一般用 turbo 就夠", "Largest and slowest; turbo is usually enough")]
+        ];
+        for (int r = 0; r < rows.Length; r++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            if (r > 0)
+            {
+                var rule = new Border { BorderThickness = new Thickness(0, 1, 0, 0) };
+                rule.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+                Grid.SetRow(rule, r); Grid.SetColumnSpan(rule, 3); grid.Children.Add(rule);
+            }
+            for (int c = 0; c < 3; c++)
+            {
+                var cell = new TextBlock { Text = rows[r][c], TextWrapping = TextWrapping.Wrap, Margin = new Thickness(c == 0 ? 2 : 10, 7, 4, 7), VerticalAlignment = VerticalAlignment.Center, FontSize = r == 0 ? 12 : 12.5 };
+                if (r == 0) { cell.FontWeight = FontWeights.SemiBold; cell.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); }
+                else if (c == 0) cell.FontWeight = FontWeights.SemiBold;
+                Grid.SetRow(cell, r); Grid.SetColumn(cell, c); grid.Children.Add(cell);
+            }
+        }
+        return Surface(grid, new Thickness(12, 4, 12, 4));
     }
 
     private void Link(Panel page, string label, OfficialPage destination)
@@ -208,24 +639,26 @@ internal sealed class AsrSetupHelpWindow : Window
         // captures this constant; changing a control's Tag cannot alter where it navigates.
         string url = destination switch
         {
-            OfficialPage.Releases => ReleasesUrl, OfficialPage.Vulkan => VulkanUrl,
-            OfficialPage.Models => ModelsUrl, OfficialPage.ModelGuide => ModelGuideUrl,
+            OfficialPage.Releases => ReleasesUrl, OfficialPage.Models => ModelsUrl,
             _ => throw new ArgumentOutOfRangeException(nameof(destination))
         };
+        var content = new StackPanel { Orientation = Orientation.Horizontal };
+        content.Children.Add(Glyph((Geometry)Application.Current.FindResource("IconExport"), "PrimaryTextBrush", 13));
+        content.Children.Add(new TextBlock { Text = label, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         var button = new Button
         {
-            Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, Tag = url,
-            ToolTip = url, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12)
+            Content = content, Tag = url, ToolTip = url, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(34, 0, 0, 14),
+            Style = (Style)Application.Current.FindResource("PrimaryButton"), MinHeight = 32, Padding = new Thickness(14, 0, 16, 0)
         };
+        Ui.SetRadius(button, new CornerRadius(8));
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) =>
         {
             try
             {
                 OpenLink(url);
-                linkStatus.Text = T("已请求在默认浏览器打开官方页面。下载需要你在浏览器中操作。",
-                    "已要求在預設瀏覽器開啟官方頁面。下載需要你在瀏覽器中操作。",
-                    "Requested the official page in your default browser. Download files yourself in the browser.");
+                linkStatus.Text = T("已在浏览器打开官方页面，请在浏览器里下载。", "已在瀏覽器開啟官方頁面，請在瀏覽器裡下載。",
+                    "The official page opened in your browser. Download the file there.");
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException)
             {
@@ -238,5 +671,5 @@ internal sealed class AsrSetupHelpWindow : Window
     private string T(string simplified, string traditional, string english) => language switch
     { "en" => english, "zh-Hant" => traditional, _ => simplified };
 
-    private enum OfficialPage { Releases, Vulkan, Models, ModelGuide }
+    private enum OfficialPage { Releases, Models }
 }

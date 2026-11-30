@@ -56,7 +56,7 @@ public partial class MainWindow
             await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
             Need(TitleBox.Text == titleDraft && EndpointScopeNotice.IsVisible && !string.IsNullOrWhiteSpace(EndpointScopeNotice.Text),
                 "Changing language lost the title draft or hid the endpoint scope notice.");
-            Need(ApplicationVersionText.Text == "Ver. M3.1 Lite" && ApplicationVersionText.IsVisible &&
+            Need(ApplicationVersionText.Text == VersionLabel && ApplicationVersionText.IsVisible &&
                 ApplicationVersionText.FontSize < 21, "The M3E version label is absent or not secondary text.");
             Need(InterfaceLanguageBox.Items.Count == 3 && InterfaceLanguageBox.SelectedItem is ComboBoxItem { Tag: string shownLanguage } && shownLanguage == UiText.Language && SettingsNavigationButton.IsVisible,
                 "The language control or the settings entry that leads to it is missing.");

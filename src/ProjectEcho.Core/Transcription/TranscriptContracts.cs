@@ -12,12 +12,25 @@ public sealed record TranscriptRevision(int SchemaVersion, bool IsSynthetic, str
     DateTimeOffset ImportedAt, long MeetingDurationMs, string? InputExportId, string? InputPartId,
     string? SourceMixSha256, int? MappingSampleRate, IReadOnlyList<TranscriptTimeSpan> SourceTimeMapping,
     string OriginalFile, string OriginalSha256, string? ReviewNote,
-    IReadOnlyList<TranscriptSegment> Segments, IReadOnlyList<string> Warnings);
+    IReadOnlyList<TranscriptSegment> Segments, IReadOnlyList<string> Warnings)
+{
+    /// <summary>
+    /// The subtitle name chosen when this revision was created (M3.2 on). It lives in name.json beside
+    /// revision.json, so revision.json keeps the schema older readers accept. Null for earlier revisions;
+    /// <see cref="TranscriptService.DisplayName"/> then derives one from the provenance.
+    /// </summary>
+    [JsonIgnore] public string? Name { get; init; }
+}
 
 public sealed record TranscriptImportRequest(string MeetingDirectory, string MeetingId,
     long MeetingDurationMs, string InputPath, string ProviderName = "手动导入", string? ModelName = null,
     string? ExportManifestPath = null, string? InputPartId = null, bool IsSynthetic = false,
-    string? ExpectedMixSha256 = null);
+    string? ExpectedMixSha256 = null, string? SubtitleName = null);
+
+/// <summary>Outcome of deleting one subtitle revision.</summary>
+/// <param name="MovedSourceFor">Other revisions that were derived from the deleted import and now read its retained source copy.</param>
+/// <param name="FilesRemoved">False when the revision left every listing but some of its files could not be removed yet.</param>
+public sealed record TranscriptDeletion(int MovedSourceFor, bool FilesRemoved);
 
 public sealed record TranscriptSearchHit(string RevisionId, string SegmentId, long? StartMs,
     long? EndMs, string Text, string? SpeakerLabel, bool IsReviewed);

@@ -31,7 +31,7 @@ public partial class MainWindow
         var images = new List<string>();
         RefreshRecovery_Click(this, new RoutedEventArgs()); await startupLibraryWork;
         SelectMeeting(first, loadSavedMix: false);
-        FiledTitleBox.Text = "Unsaved title A"; FiledProjectBox.Text = "Unsaved project A";
+        FiledTitleBox.Text = "Unsaved title A"; SetFiledProject("Unsaved project A");
         NavigateTo(1); // The meeting list now lives on the library page, so its rows exist only there.
         await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render, token);
         var firstEntry = RecoveryBox.Items.Cast<RecordingDirectory>().Single(entry => entry.Path == first);
@@ -51,8 +51,8 @@ public partial class MainWindow
         if (selectedMeetingDirectory != second) throw new InvalidDataException("Meeting selection identity changed after WPF subscribed to row notifications.");
         FiledTitleBox.Text = "Unsaved title B";
         RecoveryBox.SelectedItem = firstEntry;
-        if (FiledTitleBox.Text != "Unsaved title A" || FiledProjectBox.Text != "Unsaved project A")
-            throw new InvalidDataException($"Switching meetings discarded unsaved filing edits: title='{FiledTitleBox.Text}', project='{FiledProjectBox.Text}', selected='{Path.GetFileName(selectedMeetingDirectory)}'.");
+        if (FiledTitleBox.Text != "Unsaved title A" || FiledProject != "Unsaved project A")
+            throw new InvalidDataException($"Switching meetings discarded unsaved filing edits: title='{FiledTitleBox.Text}', project='{FiledProject}', selected='{Path.GetFileName(selectedMeetingDirectory)}'.");
         RecordNavigationButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (selectedMeetingDirectory is not null || MainTabs.SelectedIndex != 0)
             throw new InvalidDataException("New recording navigation did not clear the historical selection.");

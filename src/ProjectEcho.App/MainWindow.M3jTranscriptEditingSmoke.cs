@@ -116,7 +116,9 @@ public partial class MainWindow
                 saved.Segments[0] is { Text: "第一句草稿", StartMs: 230, EndMs: 670 } &&
                 saved.Segments[1] is { Text: "第二句草稿", StartMs: 1120, EndMs: 1870 } && !CurrentTranscriptDraft!.HasChanges,
                 "Save did not create one complete batch revision.");
-            view.SaveRevisionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await transcriptWork.WaitAsync(token);
+            // M3.2: "save" writes into the subtitle and waits for an edit; a repeated click without one writes nothing.
+            Need(!view.SaveSubtitleButton.IsEnabled, "Save is enabled without an unsaved edit.");
+            view.SaveSubtitleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await transcriptWork.WaitAsync(token);
             Need(TranscriptService.ListRevisions(directory).Count == 3, "Repeated save created an empty revision.");
             string exported = Path.Combine(evidence, "saved-draft.srt");
             StartTranscriptWork(() => ExportTranscriptSubtitlesAsync(exported)); await transcriptWork.WaitAsync(token);

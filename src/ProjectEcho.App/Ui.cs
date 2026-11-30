@@ -40,6 +40,35 @@ public static class Ui
             selector.SelectedItem = e.RemovedItems[0];
     }
 
+    /// <summary>Content drawn under the items of a pop-up button's menu, such as an "add" action.</summary>
+    public static readonly DependencyProperty PopupFooterProperty = DependencyProperty.RegisterAttached(
+        "PopupFooter", typeof(object), typeof(Ui), new FrameworkPropertyMetadata(null));
+    public static object? GetPopupFooter(DependencyObject element) => element.GetValue(PopupFooterProperty);
+    public static void SetPopupFooter(DependencyObject element, object? value) => element.SetValue(PopupFooterProperty, value);
+
+    /// <summary>
+    /// A pop-up menu row that shows its delete button. The button's Tag is <see cref="DeleteItemTag"/> and its
+    /// DataContext is the row's item; its Click bubbles to the pop-up button, which handles it.
+    /// </summary>
+    public static readonly DependencyProperty DeletableProperty = DependencyProperty.RegisterAttached(
+        "Deletable", typeof(bool), typeof(Ui), new FrameworkPropertyMetadata(false));
+    public static bool GetDeletable(DependencyObject element) => (bool)element.GetValue(DeletableProperty);
+    public static void SetDeletable(DependencyObject element, bool value) => element.SetValue(DeletableProperty, value);
+    public const string DeleteItemTag = "delete-item";
+
+    /// <summary>The Delete key on the highlighted row of the open pop-up does what that row's delete button does.</summary>
+    public static void DeleteRowsWithKeyboard(System.Windows.Controls.ComboBox box)
+    {
+        box.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Delete || !box.IsDropDownOpen ||
+                e.OriginalSource is not System.Windows.Controls.ComboBoxItem row || !GetDeletable(row)) return;
+            if (row.Template?.FindName("DeleteItemButton", row) is not System.Windows.Controls.Button button || !button.IsEnabled) return;
+            e.Handled = true;
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+        };
+    }
+
     /// <summary>
     /// True while the window is being driven from the keyboard. Templates show their focus ring only then,
     /// so a mouse click leaves no ring behind on the control that was clicked.

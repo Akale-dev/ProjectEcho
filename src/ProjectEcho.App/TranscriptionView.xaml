@@ -66,7 +66,10 @@
         <Button x:Name="RefreshButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" Margin="0,0,8,0" ToolTip="{DynamicResource LocB54FCCE8D92A39CF}" AutomationProperties.Name="{DynamicResource LocB54FCCE8D92A39CF}"><Path Data="{StaticResource IconRefresh}" Style="{StaticResource Icon}"/></Button>
         <Button x:Name="ExportTextButton" DockPanel.Dock="Right" Content="{DynamicResource LocC427FACC1C43327F}" Margin="8,0,0,0"/>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0"><Button x:Name="FindTimingErrorButton"/><Button x:Name="ExportSubtitlesButton" Content="{DynamicResource LocB6F9CDCE098B05BC}" Margin="0"/></StackPanel>
-        <ComboBox x:Name="RevisionBox" DisplayMemberPath="Label" ToolTip="{DynamicResource Loc20392C4EE9287E9A}"/>
+        <!-- Each subtitle row carries a delete button (local:Ui.Deletable); its Click is handled in code. -->
+        <ComboBox x:Name="RevisionBox" ItemTemplate="{StaticResource SubtitleChoiceTemplate}" TextSearch.TextPath="Name" MaxDropDownHeight="360" ToolTip="{DynamicResource Loc20392C4EE9287E9A}" AutomationProperties.Name="{DynamicResource Loc20392C4EE9287E9A}">
+         <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}"><Setter Property="local:Ui.Deletable" Value="True"/></Style></ComboBox.ItemContainerStyle>
+        </ComboBox>
        </DockPanel>
        <DockPanel x:Name="ReviewSearchRow" Height="32" Margin="0,7,0,0" LastChildFill="True">
         <CheckBox x:Name="AllMeetingsBox" DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" ToolTip="{DynamicResource Loc473292021E58B242}"><TextBlock Text="{DynamicResource Loc74887895EA6D13E0}" Foreground="{DynamicResource MutedBrush}"/></CheckBox>
@@ -77,8 +80,13 @@
       <Grid Grid.Row="1">
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="12,8,8,0">
-        <ListBox x:Name="SegmentsBox" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" PreviewKeyDown="Segments_KeyDown">
-         <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}"><Setter Property="Padding" Value="0"/><EventSetter Event="PreviewMouseLeftButtonUp" Handler="Segment_MouseLeftButtonUp"/>
+        <ListBox x:Name="SegmentsBox" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" PreviewKeyDown="Segments_KeyDown">
+         <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}"><Setter Property="Padding" Value="0"/>
+          <!-- A click acts on the row that was pressed; it never scrolls the list under the pointer first. -->
+          <EventSetter Event="PreviewMouseLeftButtonDown" Handler="Segment_PreviewMouseLeftButtonDown"/>
+          <EventSetter Event="MouseLeftButtonDown" Handler="Segment_MouseLeftButtonDownHandled" HandledEventsToo="True"/>
+          <EventSetter Event="RequestBringIntoView" Handler="Segment_RequestBringIntoView"/>
+          <EventSetter Event="PreviewMouseLeftButtonUp" Handler="Segment_MouseLeftButtonUp"/>
           <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/></Trigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
          <ListBox.ItemTemplate><DataTemplate>
           <Border x:Name="TimingHighlight" Background="Transparent" CornerRadius="6" Padding="10,6" ToolTip="{Binding TimingIssue}">
@@ -129,7 +137,12 @@
            <Button x:Name="SeekButton" Content="{DynamicResource Loc03C50FD4658C3D91}"/>
            <Button x:Name="CopySegmentButton" Content="{DynamicResource Loc63D90D977348AB1F}" ToolTip="{DynamicResource LocFB0C048039205276}"/>
           </StackPanel>
-          <Button x:Name="SaveRevisionButton" Content="{DynamicResource Loc001160AB52A7C2D1}" Style="{StaticResource PrimaryButton}" MinHeight="32" Margin="0,10,0,0" local:Ui.Radius="8"/>
+          <!-- Save writes into the selected subtitle; save as asks for the name of a new one. -->
+          <Grid Margin="0,10,0,0">
+           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+           <Button x:Name="SaveSubtitleButton" Content="{DynamicResource Loc06B1312431DC2B08}" Style="{StaticResource PrimaryButton}" MinHeight="32" Margin="0" local:Ui.Radius="8"/>
+           <Button x:Name="SaveRevisionButton" Grid.Column="2" Content="{DynamicResource Loc9016C463977D0128}" MinHeight="32" MinWidth="84" Margin="0" Padding="14,0" local:Ui.Radius="8"/>
+          </Grid>
          </StackPanel>
          <TextBlock Text="{DynamicResource Loc14B69BD6EEB0839B}" DockPanel.Dock="Top" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
          <TextBox x:Name="EditBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="65" VerticalScrollBarVisibility="Auto" MaxLength="100000" FontSize="14" VerticalContentAlignment="Top"/>
@@ -164,8 +177,9 @@
      <StackPanel><TextBlock Text="{DynamicResource Loc40E20DB53EA929F5}" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="TXT · MD · SRT · VTT · JSON" FontSize="12" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/></StackPanel>
     </Button>
     <TextBlock x:Name="ImportFileText" Text="{DynamicResource LocC5768CA9726CD839}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,6,0,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-    <TextBlock Text="{DynamicResource Loc9C7340A5EA05AD7F}" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
-    <TextBox x:Name="ProviderBox" Text="{DynamicResource Loc529B82F82D41191B}" MaxLength="100"/>
+    <TextBlock Text="{DynamicResource LocED520BA81D756392}" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
+    <!-- Filled in code with the name the next import gets (手动导入, 手动导入02, ...). -->
+    <TextBox x:Name="ProviderBox" MaxLength="100" AutomationProperties.Name="{DynamicResource LocED520BA81D756392}"/>
     <Expander Header="{DynamicResource Loc3E8AA65611E948D0}" Margin="0,12,0,0">
      <StackPanel Margin="0,8,0,0">
       <StackPanel Orientation="Horizontal"><Button x:Name="MappingFileButton" Content="{DynamicResource LocC85C754A31EC2628}"/><Button x:Name="ClearMappingButton" Content="{DynamicResource Loc22008BF6F95756A6}"/></StackPanel>
@@ -173,7 +187,7 @@
       <TextBlock Text="{DynamicResource Loc281FB9E895AD8DB0}" Style="{StaticResource FieldLabel}" Margin="0,10,0,5"/><TextBox x:Name="PartBox" MaxLength="200"/>
      </StackPanel>
     </Expander>
-    <Button x:Name="ImportButton" Content="{DynamicResource Loc26FA44ADE0B35161}" Margin="0,14,0,0" MinHeight="32" local:Ui.Radius="8"/>
+    <Button x:Name="ImportButton" Content="{DynamicResource Loc26FA44ADE0B35161}" Style="{StaticResource PrimaryButton}" Margin="0,14,0,0" MinHeight="32" local:Ui.Radius="8"/>
    </StackPanel></ScrollViewer>
   </Border>
 

@@ -32,7 +32,7 @@ public partial class MainWindow
         view.SegmentsBox.SelectedIndex = 0;
         string originalRevision = visibleRevision.RevisionId;
         view.EditBox.Text = "用户校订后的合成文字";
-        StartTranscriptWork(SaveTranscriptRevisionAsync); await transcriptWork;
+        StartTranscriptWork(() => SaveTranscriptRevisionAsAsync("合成界面修订")); await transcriptWork;
         if (visibleRevision?.ParentRevisionId != originalRevision || visibleRevision.Segments[0].Text != "用户校订后的合成文字")
             throw new InvalidDataException("M3 界面修订没有保留父版本。");
         view.SearchBox.Text = "校订后的";

@@ -256,7 +256,7 @@ public partial class MainWindow
         currentMix = null; mixedPath = null; lastExportDirectory = null;
         SelectedMeetingText.Text = UiText.T("选择一场会议");
         MeetingMetadataText.Text = UiText.T("点击左侧会议选择历史记录。");
-        FiledTitleBox.Clear(); FiledProjectBox.Text = "未分类"; FiledNotesBox.Clear();
+        FiledTitleBox.Clear(); SetFiledProject(SessionDefaults.DefaultProject); FiledNotesBox.Clear();
         selectedFilingBaseline = null;
         // This is navigation back to the recording draft. Only completing a session
         // resets its title; changing pages or browsing an older meeting does not.

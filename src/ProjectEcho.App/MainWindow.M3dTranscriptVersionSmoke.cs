@@ -54,13 +54,14 @@ public partial class MainWindow
             M3dVersionNeed(view.RevisionBox.Items.Count == 4 && ReplayRevisionBox.Items.Count == 4 &&
                 ReplayId() == modelA.RevisionId && visibleRevision?.RevisionId == reviewA.RevisionId,
                 "同模型重跑没有独立可选版本，或无指定刷新覆盖已选版本。");
+            // M3.2: a version is shown by its subtitle name (a repeated model run is numbered) and its full date.
             foreach (var row in view.RevisionBox.Items.Cast<RevisionRow>())
-                M3dVersionNeed(row.Label.Contains(row.Revision.ModelName!, StringComparison.Ordinal) &&
+                M3dVersionNeed(row.Label.StartsWith(row.Name, StringComparison.Ordinal) &&
                     row.Label.Contains(row.Revision.ImportedAt.ToLocalTime().ToString("yyyy-MM-dd"), StringComparison.Ordinal) &&
-                    row.Label.Contains(UiText.T(row.Revision.ParentRevisionId is null ? "原稿" : "修订"), StringComparison.Ordinal),
-                    "选版标签未区分模型、完整日期与原稿/修订。");
-            M3dVersionNeed(view.RevisionBox.Items.Cast<RevisionRow>().Select(row => row.Label).Distinct().Count() == 4,
-                "不同版本标签不可区分。");
+                    (row.Revision.ParentRevisionId is not null || row.Name.StartsWith(row.Revision.ModelName!, StringComparison.Ordinal)),
+                    "选版标签未显示字幕名称（识别结果以模型命名）与完整日期。");
+            M3dVersionNeed(view.RevisionBox.Items.Cast<RevisionRow>().Select(row => row.Name).Distinct().Count() == 4,
+                "不同版本的字幕名称重复。");
 
             foreach (int page in new[] { 5, 4, 3 })
             { NavigateTo(page); await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.Render); }

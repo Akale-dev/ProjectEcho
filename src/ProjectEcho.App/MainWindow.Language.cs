@@ -43,9 +43,9 @@ public partial class MainWindow
             : UiText.T("点击会议库读取历史");
         LibraryFilterButton.ToolTip = UiText.T(LibraryFilterActive ? "筛选和排序会议（已筛选）" : "筛选和排序会议");
         EnvironmentText.Text = UiText.F($"Windows build {Environment.OSVersion.Version.Build} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · NAudio 3.1.0 · 不采集的预检");
-        // Reevaluate display-only row labels. User-authored titles/text are never converted.
-        RecoveryBox.Items.Refresh(); ReplayRevisionBox.Items.Refresh();
-        transcriptionView?.RevisionBox.Items.Refresh();
+        // Reevaluate display-only row labels. User-authored titles/text are never converted. The subtitle lists are
+        // rebuilt, not just redrawn: translated names can make two subtitles read the same.
+        RecoveryBox.Items.Refresh(); RelabelRevisionLists();
         if (!persist) return;
         try
         {

@@ -8,6 +8,8 @@ using ProjectEcho.Export;
 
 if (args.Length == 1 && args[0] == "--m3m-lifetime-child") { _ = Console.ReadLine(); return 0; }
 if (args.Length == 2 && args[0] == "--m31-synthetic-asr-owner") return await M3WhisperTests.RunOwnedFixture(args[1]);
+if (args.Length == 4 && args[0] == "--m32-save-as-child") return M32SubtitleTests.SaveAsChild(args[1], args[2], args[3]);
+if (args.Length == 3 && args[0] == "--m32-hold-lock-child") return M32SubtitleTests.HoldLockChild(args[1], args[2]);
 
 if (args.Length > 0 && args[0] == "-m" && args.Contains("-osrt"))
     return await M3WhisperTests.RunFixtureAsync(args);
@@ -157,6 +159,7 @@ M3SentenceSegmentationTests.Register(Run, output);
 M3jSentenceBoundaryTests.Register(Run, output);
 M3TranscriptTests.Register(Run, output);
 M3jTranscriptDraftTests.Register(Run, output);
+M32SubtitleTests.Register(Run, output);
 M3pTranscriptTimingTests.Register(Run, output);
 M3kTimestampInputTests.Register(Run, output);
 M3kDataRootPreferenceTests.Register(Run, output);

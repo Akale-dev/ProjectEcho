@@ -22,6 +22,16 @@ internal static class SqliteTranscriptSearch
         CancellationToken cancellationToken)
     {
         string meeting = TranscriptFiles.Meeting(meetingDirectory);
+        // A meeting without transcripts has nothing to find, and gets no index or lock file.
+        if (!Directory.Exists(TranscriptFiles.Inside(meeting, "transcripts"))) return [];
+        // Listing and index update run under the meeting write lock: a deletion, which drops the index under the same
+        // lock, can never be followed by a search writing the deleted text back.
+        return MeetingWriteLock.Run(meeting, cancellationToken, () => SearchLocked(meeting, query, cancellationToken));
+    }
+
+    private static IReadOnlyList<(TranscriptRevision Revision, TranscriptSegment Segment)> SearchLocked(string meeting, string query,
+        CancellationToken cancellationToken)
+    {
         // Load verifies originals and all timing metadata before anything can become a search result.
         // A cache can never replace a revision or elevate corrupted JSON to a trusted transcript.
         var revisions = TranscriptService.ListSearchRevisions(meeting, cancellationToken);

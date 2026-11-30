@@ -55,6 +55,7 @@
     <Geometry x:Key="IconCalendar">M 5,6 H 19 A 1,1 0 0 1 20,7 V 19 A 1,1 0 0 1 19,20 H 5 A 1,1 0 0 1 4,19 V 7 A 1,1 0 0 1 5,6 M 4,10.5 H 20 M 8,3.5 V 7 M 16,3.5 V 7</Geometry>
     <Geometry x:Key="IconUndo">M 9,14 L 4,9 L 9,4 M 4,9 H 14 A 5.5,5.5 0 0 1 14,20 H 10</Geometry>
     <Geometry x:Key="IconExport">M 12,4 V 15 M 7,11 L 12,16 L 17,11 M 5,20 H 19</Geometry>
+    <Geometry x:Key="IconTrash">M 4.5,7 H 19.5 M 9.5,7 V 4.5 H 14.5 V 7 M 6.5,7 L 7.5,19.5 H 16.5 L 17.5,7 M 10.5,10.5 V 16 M 13.5,10.5 V 16</Geometry>
     <Geometry x:Key="IconImport">M 12,15 V 4 M 7,8 L 12,3 L 17,8 M 5,20 H 19</Geometry>
     <Geometry x:Key="IconSpeaker">M 4,9 V 15 H 8 L 13,19 V 5 L 8,9 Z M 17,9 A 4,4 0 0 1 17,15</Geometry>
     <Geometry x:Key="IconMinimize">M 0,5 H 10</Geometry>
@@ -290,7 +291,11 @@
           <Border x:Name="FocusRing" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2" CornerRadius="7" Visibility="Collapsed" IsHitTestVisible="False"/>
           <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="3" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
             <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="4" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
-              <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+              <DockPanel>
+                <!-- Optional action under the items (local:Ui.PopupFooter), for example adding an entry. -->
+                <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding (local:Ui.PopupFooter), RelativeSource={RelativeSource TemplatedParent}}"/>
+                <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+              </DockPanel>
             </Border>
           </Popup>
         </Grid>
@@ -301,13 +306,45 @@
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <!-- Delete control of a menu row: a quiet trash mark that turns red under the pointer. It never takes focus. -->
+    <Style x:Key="MenuDeleteButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+      <Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/><Setter Property="MinHeight" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource FaintBrush}"/><Setter Property="Focusable" Value="False"/>
+      <Setter Property="local:Ui.Radius" Value="6"/>
+      <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/></Trigger></Style.Triggers>
+    </Style>
+    <!-- Action row under a pop-up menu's items: full width, hairline above, quiet text. Reached from the last row with Down. -->
+    <Style x:Key="MenuFooterButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Margin" Value="0"/>
+      <Setter Property="Padding" Value="9,0"/><Setter Property="MinHeight" Value="30"/><Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="local:Ui.Radius" Value="6"/>
+    </Style>
+    <!-- One subtitle in a version pop-up: its name, then when it was made. -->
+    <DataTemplate x:Key="SubtitleChoiceTemplate">
+      <DockPanel LastChildFill="True">
+        <TextBlock DockPanel.Dock="Right" Text="{Binding TimeLabel}" FontSize="12" FontWeight="Normal" Foreground="{DynamicResource MutedBrush}" Margin="12,0,0,0" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      </DockPanel>
+    </DataTemplate>
     <Style TargetType="ComboBoxItem">
       <Setter Property="Padding" Value="9,6"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-        <Border x:Name="ItemChrome" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+        <Border x:Name="ItemChrome" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <DockPanel LastChildFill="True">
+            <!-- Shown only on rows marked local:Ui.Deletable; the pop-up button handles the Click. -->
+            <Button x:Name="DeleteItemButton" DockPanel.Dock="Right" Tag="delete-item" Style="{StaticResource MenuDeleteButton}" Margin="10,-4,-5,-4"
+                    Visibility="Collapsed" VerticalAlignment="Center" ToolTip="{DynamicResource Loc2F9DAA828907B93F}" AutomationProperties.Name="{DynamicResource Loc2F9DAA828907B93F}">
+              <Path Data="{StaticResource IconTrash}" Style="{StaticResource Icon}" Width="13" Height="13"/>
+            </Button>
+            <ContentPresenter VerticalAlignment="Center"/>
+          </DockPanel>
+        </Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemChrome" Property="Background" Value="{DynamicResource SoftFillBrush}"/></Trigger>
           <Trigger Property="IsSelected" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+          <Trigger Property="local:Ui.Deletable" Value="True"><Setter TargetName="DeleteItemButton" Property="Visibility" Value="Visible"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>

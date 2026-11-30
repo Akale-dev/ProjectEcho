@@ -69,7 +69,7 @@ public partial class MainWindow
     private void RememberFilingDraft()
     {
         if (selectedMeetingDirectory is not { } directory || selectedFilingBaseline is null) return;
-        var current = new Filing(FiledTitleBox.Text, FiledProjectBox.Text, FiledNotesBox.Text);
+        var current = new Filing(FiledTitleBox.Text, FiledProject, FiledNotesBox.Text);
         if (current != selectedFilingBaseline) filingDrafts[directory] = current;
         else filingDrafts.Remove(directory);
     }
