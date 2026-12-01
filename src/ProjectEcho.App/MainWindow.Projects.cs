@@ -39,6 +39,13 @@ public partial class MainWindow
     // Reading and saving the list happen in the background, one at a time; the WPF checks wait for the latest.
     private readonly SemaphoreSlim projectListGate = new(1, 1);
     private Task projectListWork = Task.CompletedTask;
+    // Every add and removal still under way: closing the window lets them finish, so a change the user made is saved.
+    private readonly List<Task> projectListChanges = [];
+    // The removal under way for each project. Pressing its delete again joins it: one wait for the list, one notice.
+    private readonly Dictionary<string, Task> projectRemovals = new(StringComparer.OrdinalIgnoreCase);
+    // The meeting a confirmed new project is being saved for. Its information is not saved meanwhile: the project shown
+    // there is about to change.
+    private string? projectSavingFor;
 
     /// <summary>The project chosen for the shown meeting.</summary>
     private string FiledProject => (FiledProjectBox.SelectedItem as ProjectChoice)?.Name ?? SessionDefaults.DefaultProject;
@@ -50,7 +57,9 @@ public partial class MainWindow
         {
             if (e.OriginalSource is not Button { Tag: Ui.DeleteItemTag, DataContext: ProjectChoice { IsCustom: true } choice }) return;
             e.Handled = true;
-            await (projectListWork = RemoveCustomProjectAsync(choice.Name));
+            if (!FiledProjectBox.IsEnabled) return; // closing: no new change
+            if (projectRemovals.TryGetValue(choice.Name, out var pending) && !pending.IsCompleted) return;
+            await (projectRemovals[choice.Name] = TrackProjectChange(RemoveCustomProjectAsync(choice.Name)));
         }));
         Ui.DeleteRowsWithKeyboard(FiledProjectBox);
         FiledProjectBox.PreviewKeyDown += ProjectMenuKeys;
@@ -88,22 +97,40 @@ public partial class MainWindow
     {
         FiledProjectBox.IsDropDownOpen = false;
         if (!FiledProjectBox.IsEnabled || !AddProjectButton.IsEnabled) return;
-        await (projectListWork = AddProjectAsync());
+        await TrackProjectChange(AddProjectAsync());
+    }
+
+    private Task TrackProjectChange(Task work)
+    {
+        projectListChanges.RemoveAll(task => task.IsCompleted);
+        projectListChanges.Add(work);
+        return projectListWork = work;
+    }
+
+    /// <summary>Waits for every add and removal under way. A failure was already reported by the click that started it.</summary>
+    private async Task ProjectChangesSavedAsync()
+    {
+        foreach (var work in projectListChanges.ToArray())
+            try { await work; } catch { }
     }
 
     // The list is read and saved in the background (another window can hold it for a moment), so this window stays usable
     // meanwhile. A project that could not be added is not chosen, and the notice says why.
     private async Task AddProjectAsync()
     {
+        // The add belongs to the meeting and project shown at the click; reading the list first can wait behind another change.
+        string? meeting = selectedMeetingDirectory;
+        string chosen = FiledProject;
+        bool StillShown() => string.Equals(selectedMeetingDirectory, meeting, StringComparison.OrdinalIgnoreCase) && FiledProject == chosen;
         AddProjectButton.IsEnabled = false;
         try
         {
             // Room and duplicates are judged on the list as saved now: another window may have added or removed projects.
             await ReloadCustomProjectsAsync();
-            if (!FiledProjectBox.IsEnabled) return;
+            // Closing, or the user moved to another meeting or project before the name sheet could open: nothing has been
+            // typed yet, so the add is dropped rather than asked over another meeting.
+            if (!FiledProjectBox.IsEnabled || !StillShown()) return;
             if (customProjects.Count >= MaximumCustomProjects) { ShowProjectListFull(); return; }
-            string? meeting = selectedMeetingDirectory;
-            string chosen = FiledProject;
             var names = PresetProjects.Concat(customProjects).ToArray();
             string? name = projectNamePromptForSmoke is { } smoke ? smoke()
                 : AppDialog.Prompt(this, UiText.T("添加自定义项目"), UiText.T("项目名称"), "", UiText.T("添加"), UiText.T("取消"),
@@ -115,14 +142,20 @@ public partial class MainWindow
             string? listed = names.FirstOrDefault(item => string.Equals(item, name, StringComparison.OrdinalIgnoreCase));
             if (listed is null)
             {
+                // Saved now, the meeting's information would keep the project this one is about to replace.
+                projectSavingFor = meeting; UpdateExportControls();
                 if (!await ChangeCustomProjectsAsync(add: name)) return;
                 listed = PresetProjects.Concat(customProjects).FirstOrDefault(item => string.Equals(item, name, StringComparison.OrdinalIgnoreCase)) ?? name;
             }
             // Chosen for the meeting it was added for, unless the user has moved to another meeting or chosen another
             // project meanwhile; the meeting shown then keeps its choice and is offered the longer list.
-            SetFiledProject(string.Equals(selectedMeetingDirectory, meeting, StringComparison.OrdinalIgnoreCase) && FiledProject == chosen ? listed : FiledProject);
+            SetFiledProject(StillShown() ? listed : FiledProject);
         }
-        finally { AddProjectButton.IsEnabled = true; }
+        finally
+        {
+            AddProjectButton.IsEnabled = true;
+            if (projectSavingFor is not null) { projectSavingFor = null; UpdateExportControls(); }
+        }
     }
 
     // Never drop an earlier project to make room: the user decides which one goes.

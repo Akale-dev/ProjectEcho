@@ -40,7 +40,9 @@ public partial class MainWindow
         ExportButton.IsEnabled = !WindowCloseRequested && !deletingMeeting && !exportBusy && currentMix is not null;
         CancelExportButton.IsEnabled = !WindowCloseRequested && (exportBusy || savedMixCancellation is not null);
         OpenExportButton.IsEnabled = !WindowCloseRequested && lastExportDirectory is not null;
-        FileMeetingButton.IsEnabled = idle && !recoveryBusy && selectedMeetingDirectory is not null;
+        // Not while a project confirmed for this meeting is still being added to the list: the choice shown is about to change.
+        FileMeetingButton.IsEnabled = idle && !recoveryBusy && selectedMeetingDirectory is not null &&
+            !string.Equals(projectSavingFor, selectedMeetingDirectory, StringComparison.OrdinalIgnoreCase);
     }
 
     private void DataRoot_Click(object sender, RoutedEventArgs e)

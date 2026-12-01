@@ -824,10 +824,133 @@ public partial class MainWindow
             Need(!customProjects.Contains("切换会议时添加") && ProjectListStore.Read(windowList)?.SequenceEqual(["共享项目"]) == true,
                 "The removal did not go through once the other window let go of the list.");
             await SaveDialogAsync("m32-14-project-list-busy.png", AppDialog.Preview(this, busy, null, UiText.T("好"), null, destructive: false));
+
+            // ---- Codex 110: an add stays with the meeting it was begun in; a change made just before closing is saved before
+            // the window goes; a meeting's information waits for the project confirmed for it. ----
+            // #1: "add" clicked here while a removal holds the list, then the user moves to another meeting before the name
+            // sheet could open. No sheet opens there and that meeting keeps its project, also once saved; the removal goes through.
+            ProjectListStore.Write(windowList, ["共享项目", "等待删除的项目"]);
+            customProjects.Clear(); customProjects.AddRange(["共享项目", "等待删除的项目"]); SetFiledProject(FiledProject);
+            string? sheetOpenedIn = null;
+            projectNamePromptForSmoke = () => { sheetOpenedIn = selectedMeetingDirectory; return "切会前点的添加"; };
+            Task removalAhead, addBehind; string otherProject;
+            var raceHolder = new FileStream(windowLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            try
+            {
+                FiledProjectBox.IsDropDownOpen = true; await RenderAsync();
+                ClickDelete(ProjectContainers().Single(pair => pair.Choice.Name == "等待删除的项目").Container);
+                removalAhead = projectListWork;
+                AddProject_Click(this, new RoutedEventArgs());
+                addBehind = projectListWork;
+                Need(!removalAhead.IsCompleted && !addBehind.IsCompleted && !ReferenceEquals(removalAhead, addBehind) && sheetOpenedIn is null,
+                    "The add did not wait behind the removal, so the meeting change proves nothing.");
+                SelectMeeting(second);
+                otherProject = FiledProject;
+            }
+            finally { raceHolder.Dispose(); }
+            await Task.WhenAll(removalAhead, addBehind).WaitAsync(TimeSpan.FromSeconds(8), token);
+            await savedMixWork.WaitAsync(token); await replayLoadWork.WaitAsync(token);
+            Need(sheetOpenedIn is null && FiledProject == otherProject && !customProjects.Contains("切会前点的添加") &&
+                ProjectListStore.Read(windowList)?.SequenceEqual(["共享项目"]) == true && FileMeetingButton.IsEnabled,
+                $"An add begun in another meeting asked for a name here ({sheetOpenedIn}) or chose a project here ({FiledProject}), " +
+                "or the removal ahead of it did not go through.");
+            FileMeeting_Click(this, new RoutedEventArgs()); await startupLibraryWork.WaitAsync(token);
+            Need(ReadFiling(second).Project == otherProject, "Saving this meeting filed a project begun in another one: " + ReadFiling(second).Project);
+            SelectMeeting(directory); await savedMixWork.WaitAsync(token); await replayLoadWork.WaitAsync(token);
+            Need(FiledProject == "NDR" && ReadFiling(directory).Project == "NDR", "The meeting the dropped add began in changed its project: " + FiledProject);
+            // #3: a project confirmed for this meeting while another window holds the list, with the title edited. Until the
+            // project is saved, the meeting's information cannot be saved with the project it replaces; then both are saved.
+            string filingFile = Path.Combine(directory, "filing.json"), filedBefore = File.ReadAllText(filingFile), titleBefore = FiledTitleBox.Text;
+            FiledTitleBox.Text = "同场改名并添加项目";
+            bool confirmedHere = false, saveOfferedWhilePending;
+            projectNamePromptForSmoke = () => { confirmedHere = true; return "同场确认的项目"; };
+            using (new FileStream(windowLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                AddProject_Click(this, new RoutedEventArgs());
+                await WaitForAsync(() => confirmedHere, "The project name was not asked for.");
+                saveOfferedWhilePending = FileMeetingButton.IsEnabled;
+                FileMeeting_Click(this, new RoutedEventArgs());
+                Need(!projectListWork.IsCompleted && FiledProject == "NDR" && File.ReadAllText(filingFile) == filedBefore,
+                    "The meeting's information was saved with the project being replaced while the new one was still being saved.");
+            }
+            await projectListWork.WaitAsync(token);
+            Need(!saveOfferedWhilePending && FiledProject == "同场确认的项目" && FileMeetingButton.IsEnabled,
+                "Saving the meeting's information stayed available while its confirmed project was being saved, or not afterwards.");
+            FileMeeting_Click(this, new RoutedEventArgs()); await startupLibraryWork.WaitAsync(token);
+            Need(ReadFiling(directory) is { Title: "同场改名并添加项目", Project: "同场确认的项目" },
+                "The edited title and the confirmed project were not saved together.");
+            FiledTitleBox.Text = titleBefore; SetFiledProject("NDR");
+            FileMeeting_Click(this, new RoutedEventArgs()); await startupLibraryWork.WaitAsync(token);
+            // #2: a second window is closed right after a project is confirmed there, while another window holds the list,
+            // with a removal queued behind it. It stays open until both are saved and takes no new change meanwhile.
+            string closeList = Path.Combine(evidence, "projects-close.json");
+            ProjectListStore.Write(closeList, ["保留的项目", "关窗前删除的项目"]);
+            var closingWindow = new MainWindow(enumerateSourcesOnLoad: false) { dataRoot = dataRoot };
+            var closeNotices = new List<string>();
+            var windowGone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool closingNamed = false, goneEarly, changesTakenWhileClosing;
+            closingWindow.projectsPathForSmoke = closeList; closingWindow.projectNoticeForSmoke = closeNotices.Add;
+            closingWindow.projectNamePromptForSmoke = () => { closingNamed = true; return "关窗前确认的项目"; };
+            closingWindow.customProjects.AddRange(["保留的项目", "关窗前删除的项目"]);
+            closingWindow.Closed += (_, _) => windowGone.TrySetResult();
+            closingWindow.Show(); closingWindow.NavigateTo(1); closingWindow.SetFiledProject(SessionDefaults.DefaultProject);
+            using (new FileStream(closeList + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                closingWindow.AddProject_Click(closingWindow, new RoutedEventArgs());
+                await WaitForAsync(() => closingNamed, "The closing window did not ask for the project name.");
+                var confirmedAdd = closingWindow.projectListWork;
+                _ = closingWindow.TrackProjectChange(closingWindow.RemoveCustomProjectAsync("关窗前删除的项目"));
+                closingWindow.Close();
+                changesTakenWhileClosing = closingWindow.FiledProjectBox.IsEnabled;
+                await Task.Delay(300, token);
+                goneEarly = windowGone.Task.IsCompleted || !closingWindow.IsVisible;
+                Need(!confirmedAdd.IsCompleted, "The project was saved before the window was closed, so the check proves nothing.");
+            }
+            await windowGone.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Activate();
+            var savedOnClose = ProjectListStore.Read(closeList) ?? [];
+            Need(!goneEarly && !changesTakenWhileClosing && closeNotices.Count == 0 && savedOnClose.SequenceEqual(["保留的项目", "关窗前确认的项目"]),
+                "Closing right after a project change did not wait for it to be saved, or took another change: " + string.Join(", ", savedOnClose) +
+                " | " + string.Join(" | ", closeNotices));
+            // Codex 111: delete pressed again on a row (and the Delete key) while its removal still waits for the list joins
+            // that removal, so closing would wait once and one notice says why; after it failed, a new press tries again.
+            ProjectListStore.Write(windowList, ["共享项目", "连点删除的项目"]);
+            customProjects.Clear(); customProjects.AddRange(["共享项目", "连点删除的项目"]); SetFiledProject("NDR");
+            projectNotices.Clear();
+            int removalsWaiting;
+            ProjectListStore.LockTimeout = TimeSpan.FromMilliseconds(400);
+            try
+            {
+                using (new FileStream(windowLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                {
+                    FiledProjectBox.IsDropDownOpen = true; await RenderAsync();
+                    var repeatedRow = ProjectContainers().Single(pair => pair.Choice.Name == "连点删除的项目").Container;
+                    ClickDelete(repeatedRow);
+                    var firstRemoval = projectListWork;
+                    await Task.Delay(100, token);
+                    ClickDelete(repeatedRow);
+                    PressKey(repeatedRow, Key.Delete);
+                    removalsWaiting = projectListChanges.Count(work => !work.IsCompleted);
+                    Need(!firstRemoval.IsCompleted && ReferenceEquals(projectListWork, firstRemoval) && removalsWaiting == 1,
+                        $"Pressing delete again on a row whose removal still waits queued another removal ({removalsWaiting} waiting).");
+                    await firstRemoval.WaitAsync(token);
+                }
+            }
+            finally { ProjectListStore.LockTimeout = TimeSpan.FromSeconds(5); }
+            Need(projectNotices.SequenceEqual([busy]) && customProjects.Contains("连点删除的项目"),
+                "A removal pressed three times did not end in exactly one notice: " + string.Join(" | ", projectNotices));
+            FiledProjectBox.IsDropDownOpen = true; await RenderAsync();
+            ClickDelete(ProjectContainers().Single(pair => pair.Choice.Name == "连点删除的项目").Container);
+            await projectListWork.WaitAsync(token);
+            FiledProjectBox.IsDropDownOpen = false;
+            Need(!customProjects.Contains("连点删除的项目") && ProjectListStore.Read(windowList)?.SequenceEqual(["共享项目"]) == true,
+                "After a removal failed, pressing delete again did not remove the project.");
             projectsPathForSmoke = null; projectNoticeForSmoke = null; projectNamePromptForSmoke = null;
             customProjects.Clear(); SetFiledProject("NDR");
             report["ProjectListShared"] = new { FreedPlaceUsed = true, ClickMs = clickMs, InputWaitMs = inputWaitMs, BusyNotice = busy,
                 OtherMeetingKeptItsProject = secondProject, RemovalWaitsAndReports = true };
+            report["ProjectChanges110"] = new { AddDroppedAfterMeetingChange = true, OtherMeetingFiledAs = otherProject,
+                FilingWaitedForConfirmedProject = true, CloseWaitedForChanges = savedOnClose, RepeatedRemovalsWaiting = removalsWaiting };
 
             // ---- 7. The setup guide: the app's own sheet, both topics, both package kinds, three languages. ----
             foreach (bool bundledPackage in new[] { true, false })

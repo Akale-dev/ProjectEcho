@@ -981,7 +981,8 @@ public partial class MainWindow : Window
     {
         if (systemEnding) return false;
         RememberTranscriptDraft();
-        bool HasDrafts() => transcriptDrafts.Values.Any(draft => draft.HasChanges);
+        // Unsaved subtitle edits, or a project change still being saved, ask Windows not to end the session yet.
+        bool HasDrafts() => transcriptDrafts.Values.Any(draft => draft.HasChanges) || projectListChanges.Any(work => !work.IsCompleted);
         if (state is not (SessionState.Recording or SessionState.Paused or SessionState.Stopping))
             return (state != SessionState.Faulted || host is null) && !HasDrafts();
         bool wasStarting = starting || launching;
@@ -1069,6 +1070,9 @@ public partial class MainWindow : Window
             // Recovery has no destructive cancellation API; let its current copy
             // finish safely rather than terminate it midway through an output file.
             await recoveryWork;
+            // A project the user added or removed just before closing is saved first (at most the list lock's wait);
+            // a save that fails says so in its notice.
+            await ProjectChangesSavedAsync();
             CancelStartupLibraryRefresh();
             await startupLibraryWork;
             if (host is not null)
