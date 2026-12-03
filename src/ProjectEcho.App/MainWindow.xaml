@@ -101,7 +101,7 @@
         <StackPanel x:Name="BrandHeaderPanel" Orientation="Horizontal" HorizontalAlignment="Left" Margin="14,0,0,0">
           <Image x:Name="BrandLogo" Width="20" Height="20" VerticalAlignment="Center" Source="{StaticResource BrandLogoImage}"/>
           <TextBlock x:Name="BrandNameText" Text="ProjectEcho" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
-          <TextBlock x:Name="ApplicationVersionText" Text="Ver. M3.2 Lite" Foreground="{DynamicResource FaintBrush}" FontSize="10.5" Margin="8,2,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="ApplicationVersionText" Text="Ver. M3.3 Lite" Foreground="{DynamicResource FaintBrush}" FontSize="10.5" Margin="8,2,0,0" VerticalAlignment="Center"/>
           <Button x:Name="RecognitionPill" Click="RecognitionPill_Click" Style="{StaticResource SessionPill}" Visibility="Collapsed"
                   Margin="12,0,0,0" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"/>
         </StackPanel>

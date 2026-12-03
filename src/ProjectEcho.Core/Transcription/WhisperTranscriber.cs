@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 
 namespace ProjectEcho.Core.Transcription;
 
@@ -62,6 +63,9 @@ public static class WhisperTranscriber
         var timer = Stopwatch.StartNew(); string status = "Failed", message = "", modelHash = "", executableHash = "", waveHash = "", priorityNote = "";
         int? exitCode = null; TranscriptRevision? revision = null; Process? process = null;
         WhisperChild? child = null; bool modelHashReused = false;
+        // M3.3 word-level time: what was asked of whisper-cli and what came back.
+        string? modelPreset = null; WhisperDtwPlan? dtw = null; WhisperWordTimeline? timeline = null; SpeechEnergy? energy = null;
+        string? wordsFile = null, wordsIssue = null;
         var hardwareParser = new WhisperHardwareParser(request.Configuration.Hardware);
         try
         {
@@ -81,13 +85,17 @@ public static class WhisperTranscriber
             }
             executableHash = TranscriptFiles.Hash(executable, cancellationToken); waveHash = TranscriptFiles.Hash(wave, cancellationToken);
             if (!string.Equals(waveHash, request.ExpectedWaveSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ASR 输入 WAV 哈希改变。");
-            bool digitalSilence = ValidateWave(wave, request.MeetingDurationMs, cancellationToken);
+            if (request.Configuration.WordTimestamps) modelPreset = WhisperModelPreset.Read(model, Path.GetFileName(request.Configuration.ModelPath));
+            // The 16 kHz copy is deleted after recognition: its loudness is read now, in the same pass as the validation.
+            bool digitalSilence = ValidateWave(wave, request.MeetingDurationMs, cancellationToken, out energy);
             if (digitalSilence)
             {
                 status = "NoSpeech"; message = "输入 PCM 全为数字零，未调用模型且未生成文字。该检查不代表其他安静片段已通过语音识别验收。";
             }
             else
             {
+                dtw = await WhisperDtwSupport.PlanAsync(request.Configuration.WordTimestamps, modelPreset,
+                    TranscriptFiles.LocalPath(request.Configuration.ExecutablePath), executableHash, cancellationToken).ConfigureAwait(false);
                 string outputBase = TranscriptFiles.Inside(attempt, "whisper-output");
                 var start = new ProcessStartInfo(TranscriptFiles.LocalPath(request.Configuration.ExecutablePath))
                 {
@@ -111,6 +119,7 @@ public static class WhisperTranscriber
                     start.ArgumentList.Add("--prompt");
                     start.ArgumentList.Add(request.Configuration.InitialPrompt);
                 }
+                foreach (string argument in dtw.Arguments) start.ArgumentList.Add(argument);
                 child = WhisperChild.Start(start);
                 process = child.Process;
                 try { process.PriorityClass = ProcessPriorityClass.BelowNormal; priorityNote = "BelowNormal"; }
@@ -139,10 +148,36 @@ public static class WhisperTranscriber
                 { status = "NoSpeech"; message = "模型未返回字幕；原始输出保留，不能据此保证录音没有讲话。"; }
                 else
                 {
-                    revision = TranscriptService.ImportWhisper(new(meeting, request.MeetingId, request.MeetingDurationMs, srt,
-                        "whisper.cpp（本地，待人工校对）", request.Configuration.ModelName ?? Path.GetFileName(request.Configuration.ModelPath),
-                        IsSynthetic: request.IsSynthetic), outputBase + ".json", cancellationToken);
-                    status = "Succeeded"; message = "本地转写已保存独立原稿；按句末标点及可用 token 时间分句，时间仍为 approximate，文字需人工核对。" + hardwareParser.Describe();
+                    // Word times for both the subtitles and the word-level JSON, built once while the audio still exists.
+                    try
+                    {
+                        var json = WhisperTokenJson.Parse(TranscriptFiles.ReadBounded(outputBase + ".json", cancellationToken, WhisperTokenJson.MaximumBytes), cancellationToken);
+                        timeline = WhisperWordTimeline.Build(json, dtw.Applied && json.HasDtw, energy, request.MeetingDurationMs, cancellationToken);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or
+                        InvalidOperationException or KeyNotFoundException or FormatException)
+                    { wordsIssue = "未取得词级时间：" + ex.Message; }
+                    string modelName = request.Configuration.ModelName ?? Path.GetFileName(request.Configuration.ModelPath);
+                    revision = TranscriptService.ImportWhisperTimed(new(meeting, request.MeetingId, request.MeetingDurationMs, srt,
+                        "whisper.cpp（本地，待人工校对）", modelName, IsSynthetic: request.IsSynthetic), outputBase + ".json", timeline, cancellationToken);
+                    if (timeline is not null)
+                    {
+                        // The subtitle is published; a missing word file only means the export rebuilds it without the audio onset.
+                        try
+                        {
+                            TranscriptFiles.WriteNew(TranscriptFiles.Inside(attempt, WhisperWordExporter.WordsFileName), WhisperWordDocument.Write(timeline,
+                                new(request.MeetingId, revision.RevisionId, Path.GetFileName(attempt), modelName, request.Configuration.Language,
+                                    timeline.TimeSource == "token-offsets" ? null : modelPreset, RebuiltLater: false)));
+                            wordsFile = WhisperWordExporter.WordsFileName;
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                        { wordsIssue = "词级时间文件未保存：" + ex.Message; }
+                    }
+                    status = "Succeeded";
+                    message = (timeline?.TimeSource is "dtw" or "mixed"
+                        ? "本地转写已保存独立原稿；按句末标点及 DTW 词级时间分句" : "本地转写已保存独立原稿；按句末标点及可用 token 时间分句") +
+                        (timeline?.WordsWithOnset > 0 ? "，字幕开始时间按音量移到开口处" : "") +
+                        "，时间仍为 approximate，文字需人工核对。" + hardwareParser.Describe();
                     int untimedCount = revision.Segments.Count(segment => segment.StartMs is null);
                     if (untimedCount > 0)
                         message = $"文字已完整保存；{untimedCount} 个片段时间待校对，不能定位回听。其余有时间片段可正常回听；可导出 TXT 全文，" +
@@ -155,6 +190,9 @@ public static class WhisperTranscriber
                     var zeroWarnings = revision.Warnings.Where(value => value.StartsWith("Whisper 零时长片段", StringComparison.Ordinal)).ToArray();
                     foreach (string warning in zeroWarnings.Take(20)) message += "\n" + warning;
                     if (zeroWarnings.Length > 20) message += "\n其余零时长诊断保存在本版原稿和本次 attempt.json，全部原始字幕仍保留。";
+                    if (dtw.Requested && !(dtw.Applied && timeline?.Json.HasDtw == true))
+                        message += "\n" + (dtw.Applied ? "识别程序没有返回 DTW 时间，词时间按模型 token 时间。" : dtw.Reason);
+                    if (wordsIssue is not null) message += "\n" + wordsIssue;
                 }
             }
         }
@@ -202,6 +240,17 @@ public static class WhisperTranscriber
                 adapterContractCheckedAt = "2026-10-01", executableVersion = "NotProbed", executableBuilder = "NotProbed",
                 binaryIdentityPolicy = "executable-sha256-not-inferred-from-adapter-contract", printProgress = true,
                 progressPolicy = WhisperProgressParser.Policy, progressMeaning = "engine_seek_window_not_task_time", exitCode,
+                // M3.3: optional readers only; older builds skip these fields.
+                wordTimestamps = new
+                {
+                    requested = request.Configuration.WordTimestamps, modelPreset, dtwArguments = dtw?.Arguments, dtwApplied = dtw?.Applied,
+                    dtwNote = dtw?.Reason, dtwTimesReturned = timeline?.Json.HasDtw, timeSource = timeline?.TimeSource,
+                    speechOnsetFromAudio = timeline?.OnsetFromAudio, words = timeline?.WordCount,
+                    wordsStartingAtSpeechOnset = timeline?.WordsWithOnset, segmentsWithoutDtw = timeline?.SegmentsWithoutDtw,
+                    segmentsWithoutWords = timeline?.SegmentsWithoutWords, wordsFile, wordsIssue,
+                    wordPolicy = WhisperWordTimeline.Policy, onsetPolicy = SpeechEnergy.Policy,
+                    subtitleTimePolicy = WhisperSentenceSegmenter.WordTimePolicy
+                },
                 revisionId = revision?.RevisionId, message
             });
         }
@@ -237,8 +286,9 @@ public static class WhisperTranscriber
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
 
-    private static bool ValidateWave(Stream stream, long durationMs, CancellationToken token)
+    private static bool ValidateWave(Stream stream, long durationMs, CancellationToken token, out SpeechEnergy? energy)
     {
+        energy = null;
         stream.Position = 0;
         using var reader = new BinaryReader(stream, Encoding.ASCII, true);
         string kind = Encoding.ASCII.GetString(reader.ReadBytes(4)); uint riffLength = reader.ReadUInt32();
@@ -279,13 +329,16 @@ public static class WhisperTranscriber
         if (stream.Position != stream.Length || !format || dataOffset < 0 || Math.Abs(dataLength * 1000m / 32000 - durationMs) > 1)
             throw new InvalidDataException("ASR WAV 时长与完整会话不符或缺少必要块。");
         bool allZero = true; stream.Position = dataOffset; var buffer = new byte[65536]; long remaining = dataLength;
+        var levels = SpeechEnergy.Builder.Fits(dataLength) ? new SpeechEnergy.Builder(dataLength) : null;
         while (remaining > 0)
         {
             token.ThrowIfCancellationRequested(); int read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
             if (read == 0) throw new EndOfStreamException("ASR WAV 被截断。");
             if (buffer.AsSpan(0, read).IndexOfAnyExcept((byte)0) >= 0) allZero = false;
+            levels?.Add(buffer.AsSpan(0, read));
             remaining -= read;
         }
+        energy = levels?.Complete();
         stream.Position = 0; return allZero;
     }
 }

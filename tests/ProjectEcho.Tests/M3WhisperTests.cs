@@ -62,7 +62,10 @@ internal static class M3WhisperTests
         string Value(string option) { int i = Array.IndexOf(args, option); if (i < 0 || i + 1 >= args.Length) throw new ArgumentException("fixture argument missing"); return args[i + 1]; }
         string output = Value("-of"), model = Value("-m");
         if (!Path.GetFullPath(output).StartsWith(Path.GetFullPath(Directory.GetCurrentDirectory()) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return 90;
-        string behavior = File.ReadAllText(model);
+        // M3.3 fixtures carry a ggml model header (for the DTW preset) before the behaviour text.
+        byte[] modelBytes = File.ReadAllBytes(model);
+        string behavior = modelBytes.Length >= 48 && BitConverter.ToUInt32(modelBytes, 0) == 0x67676d6c
+            ? Encoding.UTF8.GetString(modelBytes, 48, modelBytes.Length - 48) : File.ReadAllText(model);
         if ((!behavior.StartsWith("synthetic-hardware-", StringComparison.Ordinal) && !args.Contains("-ng")) ||
             !args.Contains("-osrt") || !args.Contains("-otxt") || !args.Contains("-ojf")) return 91;
         File.WriteAllText(output + "-arguments.json", System.Text.Json.JsonSerializer.Serialize(args));
@@ -133,6 +136,8 @@ internal static class M3WhisperTests
             return M3SentenceSegmentationTests.WriteFixture(output, behavior);
         if (behavior.StartsWith("synthetic-m3e-timestamp-", StringComparison.Ordinal))
             return M3eWhisperTimestampTests.WriteFixture(output, behavior);
+        if (behavior.StartsWith("synthetic-m33-", StringComparison.Ordinal))
+            return M33WordTimeTests.WriteFixture(output, behavior, args);
         File.WriteAllText(output + ".srt", "1\n00:00:00,100 --> 00:00:00,900\n合成夹具结果，非真实 ASR\n", new UTF8Encoding(false));
         File.WriteAllText(output + ".txt", "合成夹具结果，非真实 ASR\n", new UTF8Encoding(false));
         File.WriteAllText(output + ".json", "{\"isSynthetic\":true}", new UTF8Encoding(false)); return 0;

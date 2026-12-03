@@ -10,7 +10,7 @@ namespace ProjectEcho.App;
 public partial class MainWindow
 {
     // Version naming from M3.1 on: milestone.revision. The same text is the toolbar label and the log stamp.
-    internal const string VersionLabel = "Ver. M3.2 Lite";
+    internal const string VersionLabel = "Ver. M3.3 Lite";
 
     // Export limits that keep any supported recording in one file (the exporter caps at 64 GiB / 24 h).
     private const string UnsplitBytes = "68719476736", UnsplitSeconds = "86400";

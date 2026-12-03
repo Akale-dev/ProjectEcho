@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 
 namespace ProjectEcho.Core.Transcription;
 
@@ -53,23 +52,16 @@ internal static class WhisperOverrunTimestamp
 
     // The caller has matched the complete raw JSON/SRT before reaching here. A token crossing
     // EOF cannot prove its entire word is supported: do not clip it, borrow a neighbor, or add epsilon.
-    internal static bool TryRecover(TranscriptSegment source, string text, JsonElement entry,
-        int endOfTextToken, long durationMs, out TranscriptSegment recovered)
+    internal static bool TryRecover(TranscriptSegment source, string text, IReadOnlyList<WhisperTokenUnit>? units,
+        long durationMs, out TranscriptSegment recovered)
     {
         recovered = source;
-        if (!IsOverrun(source, durationMs) || source.StartMs >= durationMs || !entry.TryGetProperty("tokens", out var array) ||
-            array.ValueKind != JsonValueKind.Array) return false;
+        if (!IsOverrun(source, durationMs) || source.StartMs >= durationMs || units is null) return false;
         var joined = new StringBuilder(); long last = source.StartMs!.Value; bool found = false;
-        foreach (JsonElement item in array.EnumerateArray())
+        // Units are the lexical tokens (control tokens left out); a character whisper.cpp split into byte tokens is one unit.
+        foreach (var unit in units)
         {
-            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var id) ||
-                !id.TryGetInt32(out int tokenId) || tokenId < 0) return false;
-            if (tokenId >= endOfTextToken) continue;
-            if (!item.TryGetProperty("text", out var value) || value.ValueKind != JsonValueKind.String ||
-                !item.TryGetProperty("offsets", out var offsets) || offsets.ValueKind != JsonValueKind.Object ||
-                !offsets.TryGetProperty("from", out var a) || !a.TryGetInt64(out long from) ||
-                !offsets.TryGetProperty("to", out var b) || !b.TryGetInt64(out long to)) return false;
-            string part = value.GetString()!;
+            string part = unit.Text; long from = unit.FromMs, to = unit.ToMs;
             if (part.Length == 0 || from < last || to <= from || to > durationMs) return false;
             joined.Append(part); last = to; found = true;
             if (joined.Length > TranscriptFiles.MaximumSegmentCharacters) return false;

@@ -9,13 +9,17 @@ namespace ProjectEcho.Core.Transcription;
 public static class TranscriptService
 {
     public static TranscriptRevision Import(TranscriptImportRequest request, CancellationToken cancellationToken = default)
-        => ImportCore(request, null, cancellationToken);
+        => ImportCore(request, null, null, cancellationToken);
 
     internal static TranscriptRevision ImportWhisper(TranscriptImportRequest request, string tokenJsonPath,
-        CancellationToken cancellationToken = default) => ImportCore(request, tokenJsonPath, cancellationToken);
+        CancellationToken cancellationToken = default) => ImportCore(request, tokenJsonPath, null, cancellationToken);
+
+    /// <summary>M3.3: a recognition run whose word times (DTW, audio onset) were built from the same token JSON.</summary>
+    internal static TranscriptRevision ImportWhisperTimed(TranscriptImportRequest request, string tokenJsonPath,
+        WhisperWordTimeline? timeline, CancellationToken cancellationToken = default) => ImportCore(request, tokenJsonPath, timeline, cancellationToken);
 
     private static TranscriptRevision ImportCore(TranscriptImportRequest request, string? whisperTokenJsonPath,
-        CancellationToken cancellationToken)
+        WhisperWordTimeline? timeline, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request); cancellationToken.ThrowIfCancellationRequested();
         string meeting = TranscriptFiles.Meeting(request.MeetingDirectory);
@@ -32,7 +36,7 @@ public static class TranscriptService
             // The adapter validates every field before processing; only its narrowly defined
             // per-cue zero-duration and overrun policies can preserve text with unsupported times.
             segments = WhisperSentenceSegmenter.Normalize(segments, whisperTokenJsonPath,
-                request.MeetingDurationMs, warnings, cancellationToken);
+                request.MeetingDurationMs, warnings, cancellationToken, timeline);
             segments = WhisperTimestampBoundary.Normalize(segments, request.MeetingDurationMs, warnings);
         }
         // Local subtitle ranges are checked before and after applying a manifest. Untimed text stays untimed.

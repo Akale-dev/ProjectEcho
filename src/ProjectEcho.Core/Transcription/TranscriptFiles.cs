@@ -117,7 +117,7 @@ internal static class TranscriptFiles
         catch { document.Dispose(); throw; }
     }
 
-    private static void CheckDuplicates(JsonElement element)
+    internal static void CheckDuplicates(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)
         {

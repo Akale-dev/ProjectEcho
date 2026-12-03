@@ -106,6 +106,7 @@ public partial class App : Application
         bool m3pUiSmoke = e.Args.Contains("--m3p-timing-smoke");
         bool m3qVisualShots = e.Args.Contains("--m3q-visual-shots");
         bool m32SubtitleSmoke = e.Args.Contains("--m32-subtitle-smoke");
+        bool m33WordTimeSmoke = e.Args.Contains("--m33-word-time-smoke");
         bool m3lStartupProbe = e.Args.Length >= 2 && e.Args[0] == "--m3l-startup-library-probe";
         bool m3kDataProbe = e.Args.Length >= 2 && (e.Args[0] == "--m3k-data-root-probe" || m3lStartupProbe);
         try
@@ -122,7 +123,7 @@ public partial class App : Application
                 || m3cTranscriptSmoke || m3cLibrarySmoke || m3dVersionSmoke || m3dNavigationSmoke || m3dSettingsSmoke
                 || m3fUiSmoke || m3fRecordingSmoke || m3fReplaySmoke || m3gUiSmoke || m3gTimeSmoke || m3hUiSmoke || m3hAsrSmoke || m3hPreviewSmoke || m3hFixPauseSmoke || m3jUiSmoke || e.Args.Contains("--smoke-test")
                 || e.Args.Contains("--m3e-ui-smoke") || e.Args.Contains("--m3e-log-smoke") || m3jCompactSmoke || m3jEditingSmoke || m3kTimeSmoke || m3kDataSmoke || m3kDataProbe || m3lUiSmoke || m3mUiSmoke || m3nUiSmoke || m3pUiSmoke || m3qVisualShots
-                || m32SubtitleSmoke;
+                || m32SubtitleSmoke || m33WordTimeSmoke;
             isolatedSmokeSession = isolatedSmoke;
             if (!isolatedSmoke)
             {
@@ -160,6 +161,26 @@ public partial class App : Application
                 MainWindow = testWindow; testWindow.Show();
                 object result; int code = 0;
                 try { result = await testWindow.M32SubtitleSmokeAsync(folder, deadline.Token); }
+                catch (Exception ex)
+                {
+                    result = new { Status = "FAIL", Error = ex.ToString() }; code = 1;
+                    File.WriteAllText(Path.Combine(folder, "failure.txt"), ex.ToString());
+                }
+                File.WriteAllText(Path.Combine(folder, "report.json"), JsonSerializer.Serialize(new
+                { Os = Environment.OSVersion.Version.ToString(), Result = result }, new JsonSerializerOptions { WriteIndented = true }));
+                ShutdownForStartup(code); return;
+            }
+            if (m33WordTimeSmoke)
+            {
+                // M3.3: the word-time switch, the word-level export button (recognition, edited and imported subtitles) and its layout.
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                string folder = Path.Combine(Directory.GetCurrentDirectory(), ".local", "M3.3", "word-times-" + DateTime.UtcNow.ToString("HHmmssfff"));
+                Directory.CreateDirectory(folder);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+                var testWindow = new MainWindow(enumerateSourcesOnLoad: false);
+                MainWindow = testWindow; testWindow.Show();
+                object result; int code = 0;
+                try { result = await testWindow.M33WordTimeSmokeAsync(folder, deadline.Token); }
                 catch (Exception ex)
                 {
                     result = new { Status = "FAIL", Error = ex.ToString() }; code = 1;

@@ -121,6 +121,7 @@ public partial class MainWindow
         view.StartTimestampBox.TextChanged += (_, _) => TranscriptDraftInputChanged();
         view.EndTimestampBox.TextChanged += (_, _) => TranscriptDraftInputChanged();
         view.ExportSubtitlesButton.Click += (_, _) => PickTranscriptExport();
+        view.ExportWordTimesButton.Click += (_, _) => PickWordTimesExport();
         view.FindTimingErrorButton.Click += (_, _) => StartTranscriptWork(FindNextTranscriptTimingErrorAsync, reportReviewErrors: true);
         view.ExportTextButton.Click += (_, _) => PickTranscriptTextExport();
         view.SeekButton.Click += (_, _) => SeekTranscript();
@@ -305,6 +306,8 @@ public partial class MainWindow
         view.SaveSubtitleButton.IsEnabled = view.SaveRevisionButton.IsEnabled && dirty;
         view.ExportSubtitlesButton.IsEnabled = open && !transcriptBusy && exportRevision is { Segments.Count: > 0 };
         view.FindTimingErrorButton.IsEnabled = view.ExportSubtitlesButton.IsEnabled;
+        // The word-level export is the recognition's original output: unsaved edits do not matter to it.
+        view.ExportWordTimesButton.IsEnabled = view.ExportSubtitlesButton.IsEnabled;
         view.ExportTextButton.IsEnabled = open && !transcriptBusy && !dirty && exportRevision is { Segments.Count: > 0 };
         view.CopySegmentButton.IsEnabled = open && visibleSegment is not null;
         view.SeekButton.IsEnabled = open && !transcriptBusy && SessionRules.CanPlayback(state) && TryGetSelectedDraftSegment(out var selectedSegment, out _) && selectedSegment.StartMs is not null;
@@ -329,7 +332,7 @@ public partial class MainWindow
         view.ImportFileButton.IsEnabled = view.MappingFileButton.IsEnabled = view.ClearMappingButton.IsEnabled = open && !transcriptBusy;
         view.SaveConfigurationButton.IsEnabled = view.WhisperExeButton.IsEnabled = view.WhisperModelButton.IsEnabled = open && !TextWorkActive;
         view.HardwareBox.IsEnabled = view.ThreadsBox.IsEnabled = view.GpuDeviceBox.IsEnabled =
-            view.LanguageBox.IsEnabled = view.ModelLicenseBox.IsEnabled = open && !TextWorkActive;
+            view.LanguageBox.IsEnabled = view.ModelLicenseBox.IsEnabled = view.WordTimestampsBox.IsEnabled = open && !TextWorkActive;
         view.InitialPromptBox.IsEnabled = open && !TextWorkActive && selected && meetingWhisperSettingsReady;
     }
 
@@ -796,6 +799,43 @@ public partial class MainWindow
         transcriptionView!.StatusText.Text = UiText.T("字幕已保存：") + result + UiText.T("\n保留完整会议时间轴和毫秒时间；模型/导入字幕的时间为近似值，需结合原录音校对。");
     }
 
+    private void PickWordTimesExport()
+    {
+        if (WindowCloseRequested || transcriptBusy || !transcriptionView!.ExportWordTimesButton.IsEnabled) return;
+        StartTranscriptWork(PickWordTimesExportAsync, reportReviewErrors: true);
+    }
+
+    // M3.3: the word-level JSON of the recognition run the shown subtitle comes from, whatever was edited since.
+    private async Task PickWordTimesExportAsync()
+    {
+        var revision = visibleSegment?.Revision ?? visibleRevision ?? throw new InvalidOperationException(UiText.T("先读取字幕版本。"));
+        string directory = ValidateRecordingDirectory(visibleSegment?.Directory ?? transcriptMeeting ?? throw new InvalidOperationException(UiText.T("先选择字幕所属会议。")));
+        var token = transcriptCancellation!.Token;
+        try { await Task.Run(() => WhisperWordExporter.EnsureAvailable(directory, revision.RevisionId, token), token); }
+        catch (InvalidDataException ex) { ReportReviewError(UiText.T(ex.Message), UiText.T("没有词级时间")); return; }
+        string destination;
+        if (wordTimesDestinationForSmoke is { } chosen) destination = chosen(directory);
+        else
+        {
+            var picker = new SaveFileDialog
+            {
+                Title = UiText.T("保存词级时间（JSON）"), Filter = UiText.T("JSON 文件|*.json"), FileName = UiText.T("词级时间.json"),
+                DefaultExt = ".json", AddExtension = true, OverwritePrompt = true
+            };
+            if (picker.ShowDialog(this) != true) return;
+            destination = picker.FileName;
+        }
+        var result = await Task.Run(() => WhisperWordExporter.Export(directory, revision.RevisionId, destination, token, overwrite: true), token);
+        string source = result.Rebuilt ? "这次识别早于 M3.3 或缺少词表文件，已按识别输出重建，开始时间未按音量对齐。" :
+            result.TimeSource == "dtw" ? (result.SpeechOnsetFromAudio ? "时间来自 DTW，词的开始按音量移到了开口处。" : "时间来自 DTW。") :
+            result.TimeSource == "mixed" ? "时间来自 DTW，部分段为模型 token 时间。" : "时间来自模型 token 时间（这次识别没有 DTW）。";
+        LogMeeting(directory, "export", $"词级时间已导出（{result.Words} 个词，{result.TimeSource}{(result.Rebuilt ? "，按识别输出重建" : "")}）；内容为原始识别结果。");
+        transcriptionView!.StatusText.Text = UiText.T("词级时间已保存：") + result.Path + "\n" + UiText.T(source) + "\n" + UiText.T("内容为原始识别结果，不含人工修改；时间为近似值。");
+    }
+
+    // Only the synthetic WPF harness supplies this; production always asks with the save dialog.
+    private Func<string, string>? wordTimesDestinationForSmoke;
+
     private void PickTranscriptTextExport()
     {
         if (WindowCloseRequested || transcriptBusy || !transcriptionView!.ExportTextButton.IsEnabled) return;
@@ -1008,7 +1048,8 @@ public partial class MainWindow
             ModelName: string.IsNullOrEmpty(whisperModel) ? null : Path.GetFileNameWithoutExtension(whisperModel),
             ModelLicenseAcknowledged: view.ModelLicenseBox.IsChecked == true,
             Hardware: hardware, GpuDeviceIndex: device,
-            InitialPrompt: string.IsNullOrWhiteSpace(view.InitialPromptBox.Text) ? null : view.InitialPromptBox.Text);
+            InitialPrompt: string.IsNullOrWhiteSpace(view.InitialPromptBox.Text) ? null : view.InitialPromptBox.Text,
+            WordTimestamps: view.WordTimestampsBox.IsChecked == true);
     }
 
     private string WhisperConfigurationPath => Path.Combine(dataRoot, "settings", "whisper.json");

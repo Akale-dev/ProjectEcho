@@ -12,7 +12,7 @@ public sealed record LocalTranscriptionConfiguration(string BackendId, string Ex
     string Language = "auto", int Threads = 2, string? ModelName = null,
     string? ExpectedModelSha256 = null, bool ModelLicenseAcknowledged = false,
     LocalTranscriptionHardware Hardware = LocalTranscriptionHardware.Cpu, int GpuDeviceIndex = 0,
-    string? InitialPrompt = null)
+    string? InitialPrompt = null, bool WordTimestamps = true)
 {
     // Keep the deployed whisper.json contract readable without migrating or replacing existing configuration.
     public static LocalTranscriptionConfiguration FromWhisper(WhisperConfiguration configuration)
@@ -21,7 +21,7 @@ public sealed record LocalTranscriptionConfiguration(string BackendId, string Ex
         return new(WhisperCppLocalTranscriber.BackendId, configuration.ExecutablePath, configuration.ModelPath,
             configuration.Language, configuration.Threads, configuration.ModelName,
             configuration.ExpectedModelSha256, configuration.ModelLicenseAcknowledged,
-            configuration.Hardware, configuration.GpuDeviceIndex, configuration.InitialPrompt);
+            configuration.Hardware, configuration.GpuDeviceIndex, configuration.InitialPrompt, configuration.WordTimestamps);
     }
 }
 
@@ -107,7 +107,7 @@ public sealed class WhisperCppLocalTranscriber : ILocalTranscriber
     private static WhisperConfiguration ToWhisper(LocalTranscriptionConfiguration configuration) =>
         new(configuration.ExecutablePath, configuration.ModelPath, configuration.Language, configuration.Threads,
             configuration.ModelName, configuration.ExpectedModelSha256, configuration.ModelLicenseAcknowledged,
-            configuration.Hardware, configuration.GpuDeviceIndex, configuration.InitialPrompt);
+            configuration.Hardware, configuration.GpuDeviceIndex, configuration.InitialPrompt, configuration.WordTimestamps);
 }
 
 /// <summary>A development note, deliberately not an ILocalTranscriber or selectable runnable backend.</summary>

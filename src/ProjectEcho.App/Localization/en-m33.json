@@ -1,0 +1,22 @@
+{
+  "词级时间": "Word-level times",
+  "用 DTW 计算每个词的时间，用于导出词级时间和对齐字幕开始时间；GPU 识别约慢两到三成。": "Uses DTW to time each word, for the word-level export and subtitle start times. GPU recognition takes about 20–30% longer.",
+  "导出词级时间…": "Word times…",
+  "导出这份字幕所属识别结果的词级时间（JSON）；内容为原始识别，不含人工修改。": "Export the word-level times (JSON) of the recognition run these subtitles came from. It contains the original recognition, without your edits.",
+  "没有词级时间": "No word-level times",
+  "这份字幕不是本机识别生成的（例如手动导入），没有词级时间。": "These subtitles were not created by local recognition (for example, they were imported), so they have no word-level times.",
+  "找不到这份字幕对应的识别记录（transcripts/asr），无法导出词级时间。": "The recognition record for these subtitles (transcripts/asr) was not found, so word-level times cannot be exported.",
+  "请选择 JSON 文件。": "Choose a JSON file.",
+  "词级时间 JSON 超过 64 MiB。": "The word-level JSON is larger than 64 MiB.",
+  "保存词级时间（JSON）": "Save word-level times (JSON)",
+  "JSON 文件|*.json": "JSON file|*.json",
+  "词级时间.json": "word-times.json",
+  "词级时间已保存：": "Word-level times saved: ",
+  "时间来自 DTW，词的开始按音量移到了开口处。": "Times come from DTW; word starts were moved to where speech begins.",
+  "时间来自 DTW。": "Times come from DTW.",
+  "时间来自 DTW，部分段为模型 token 时间。": "Times come from DTW; some segments use the model's token times.",
+  "时间来自模型 token 时间（这次识别没有 DTW）。": "Times come from the model's token times (this recognition run had no DTW).",
+  "这次识别早于 M3.3 或缺少词表文件，已按识别输出重建，开始时间未按音量对齐。": "Rebuilt from the recognition output (the run predates M3.3 or its word list is missing); start times were not aligned to the audio.",
+  "内容为原始识别结果，不含人工修改；时间为近似值。": "It contains the original recognition, without your edits; times are approximate.",
+  "先读取字幕版本。": "Load a subtitle version first."
+}

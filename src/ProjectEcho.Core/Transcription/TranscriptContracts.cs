@@ -42,11 +42,15 @@ public sealed record TranscriptOverlapCandidate(string LeftRevisionId, string Le
 [JsonConverter(typeof(JsonStringEnumConverter<LocalTranscriptionHardware>))]
 public enum LocalTranscriptionHardware { Cpu, Auto, Vulkan, Cuda }
 
+/// <param name="WordTimestamps">
+/// M3.3 "词级时间": ask whisper-cli for DTW token times (flash attention off) when the model is recognized. Settings files
+/// written before M3.3 have no such field and read as on; older builds skip the field.
+/// </param>
 public sealed record WhisperConfiguration(string ExecutablePath, string ModelPath,
     string Language = "auto", int Threads = 2, string? ModelName = null,
     string? ExpectedModelSha256 = null, bool ModelLicenseAcknowledged = false,
     LocalTranscriptionHardware Hardware = LocalTranscriptionHardware.Cpu, int GpuDeviceIndex = 0,
-    string? InitialPrompt = null);
+    string? InitialPrompt = null, bool WordTimestamps = true);
 
 public sealed record WhisperReadiness(bool Ready, string Message);
 

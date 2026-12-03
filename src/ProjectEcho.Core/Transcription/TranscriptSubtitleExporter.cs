@@ -57,7 +57,7 @@ public static class TranscriptSubtitleExporter
         return WriteDestination(destination, text.ToString(), cancellationToken, overwrite);
     }
 
-    private static string ValidateDestination(string destinationPath)
+    internal static string ValidateDestination(string destinationPath)
     {
         string destination = TranscriptFiles.LocalPath(destinationPath);
         // Export is never allowed to overwrite originals/revisions in any meeting folder.
@@ -71,6 +71,12 @@ public static class TranscriptSubtitleExporter
     {
         byte[] bytes = new UTF8Encoding(false, true).GetBytes(text);
         if (bytes.Length > TranscriptFiles.MaximumFileBytes) throw new InvalidDataException("导出文字超过 8 MiB，不能保证再次导入；请选择较小版本。");
+        return WriteBytes(destination, bytes, cancellationToken, overwrite);
+    }
+
+    /// <summary>Writes beside the destination, then one rename puts the file in place (also used by the M3.3 word-level export).</summary>
+    internal static string WriteBytes(string destination, byte[] bytes, CancellationToken cancellationToken, bool overwrite)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         string directory = Path.GetDirectoryName(destination)!;
         if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("字幕输出目录不存在。");

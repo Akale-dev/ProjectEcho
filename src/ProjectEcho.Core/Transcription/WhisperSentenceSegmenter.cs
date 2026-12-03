@@ -4,17 +4,20 @@ using System.Text.Json;
 namespace ProjectEcho.Core.Transcription;
 
 /// <summary>
-/// Sentence punctuation is a text heuristic; times are only copied from matching raw Whisper tokens.
-/// Missing, conflicting or unusable timing leaves the original cue intact. Never interpolate by text length.
+/// Sentence punctuation is a text heuristic; times are only copied from matching raw Whisper tokens or, from M3.3, from
+/// the recognition run's word times (DTW and the audio onset). Missing, conflicting or unusable timing leaves the
+/// original cue intact. Never interpolate by text length.
 /// </summary>
 internal static class WhisperSentenceSegmenter
 {
     internal const string Policy = "sentence-punctuation-preferred-phrase-boundaries-v2";
+    /// <summary>M3.3: splits between words at their word times; a cue start moves later to the speech onset, its end keeps the rule.</summary>
+    internal const string WordTimePolicy = "m3.3-word-time-splits-onset-starts-v1";
     private static readonly HashSet<string> Abbreviations = new(StringComparer.OrdinalIgnoreCase)
         { "Mr", "Mrs", "Ms", "Dr", "Prof", "Sr", "Jr", "St", "vs", "etc", "e.g", "i.e" };
 
     internal static List<TranscriptSegment> Normalize(List<TranscriptSegment> original, string jsonPath,
-        long durationMs, List<string> warnings, CancellationToken token)
+        long durationMs, List<string> warnings, CancellationToken token, WhisperWordTimeline? timeline = null)
     {
         var fallbackWarnings = new List<string>();
         var fallback = WhisperZeroDurationTimestamp.WithoutUnsupportedTimes(original, durationMs, fallbackWarnings);
@@ -35,37 +38,31 @@ internal static class WhisperSentenceSegmenter
         // JSON full includes a large amount of per-token metadata; keep a separate, bounded local limit.
         try
         {
-            using var json = TranscriptFiles.ParseJson(TranscriptFiles.ReadBounded(jsonPath, token, 64 * 1024 * 1024));
-            JsonElement root = json.RootElement;
-            var entries = root.GetProperty("transcription");
-            if (entries.ValueKind != JsonValueKind.Array || entries.GetArrayLength() != original.Count)
-                throw new InvalidDataException("JSON/SRT 段数量不一致。");
-            int endOfTextToken = root.GetProperty("model").GetProperty("multilingual").GetBoolean() ? 50257 : 50256;
-            var entryArray = entries.EnumerateArray().ToArray();
+            var json = timeline?.Json ?? WhisperTokenJson.Parse(TranscriptFiles.ReadBounded(jsonPath, token, WhisperTokenJson.MaximumBytes), token);
+            if (json.Segments.Count != original.Count) throw new InvalidDataException("JSON/SRT 段数量不一致。");
             // Match the complete output before trusting any per-token time; a late mismatch must
             // not leave earlier recovered timestamps or their warnings in a partial result.
             for (int index = 0; index < original.Count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                JsonElement entry = entryArray[index]; TranscriptSegment source = original[index];
-                if ((entry.GetProperty("text").GetString() ?? "").Trim() != source.Text ||
-                    !TryOffsets(entry, out long from, out long to) || from != source.StartMs || to != source.EndMs)
+                var entry = json.Segments[index]; TranscriptSegment source = original[index];
+                if (entry.Text.Trim() != source.Text || entry.FromMs != source.StartMs || entry.ToMs != source.EndMs)
                     throw new InvalidDataException("JSON/SRT 文字或时间不一致。");
             }
             var recoveryWarnings = new List<string>(); int zeroCount = 0;
             var overrunWarnings = new List<string>();
-            var result = new List<WhisperPhraseFragment>(); int splitCount = 0, unchangedCount = 0;
+            var result = new List<WhisperPhraseFragment>(); int splitCount = 0, unchangedCount = 0, wordTimedCount = 0;
             for (int index = 0; index < original.Count; index++)
             {
                 token.ThrowIfCancellationRequested();
-                TranscriptSegment source = original[index]; JsonElement entry = entryArray[index];
-                string text = entry.GetProperty("text").GetString() ?? "";
+                TranscriptSegment source = original[index]; var entry = json.Segments[index];
+                string text = entry.Text; bool recoveredTimes = false;
                 if (WhisperOverrunTimestamp.RequiresNormalization(source, index, original.Count, durationMs))
                 {
-                    if (WhisperOverrunTimestamp.TryRecover(source, text, entry, endOfTextToken, durationMs, out var recovered))
+                    if (WhisperOverrunTimestamp.TryRecover(source, text, entry.Units, durationMs, out var recovered))
                     {
                         WhisperOverrunTimestamp.AddDiagnostic(overrunWarnings, WhisperOverrunTimestamp.Diagnostic(source, durationMs, recovered));
-                        source = recovered;
+                        source = recovered; recoveredTimes = true;
                     }
                     else
                     {
@@ -77,11 +74,11 @@ internal static class WhisperSentenceSegmenter
                 else if (WhisperZeroDurationTimestamp.IsEligible(source, durationMs))
                 {
                     zeroCount++;
-                    if (WhisperZeroDurationTimestamp.TryRecover(source, text, entry, endOfTextToken, durationMs, out var recovered))
+                    if (WhisperZeroDurationTimestamp.TryRecover(source, text, entry.Units, durationMs, out var recovered))
                     {
                         WhisperZeroDurationTimestamp.AddDiagnostic(recoveryWarnings, $"Whisper 零时长片段 {source.SegmentId}：原始 {source.StartMs}–{source.EndMs} ms；" +
                             $"按本段全文匹配且单调有效的原始 token 时间恢复为 {recovered.StartMs}–{recovered.EndMs} ms，仍为 approximate，需人工校对。");
-                        source = recovered;
+                        source = recovered; recoveredTimes = true;
                     }
                     else
                     {
@@ -91,7 +88,16 @@ internal static class WhisperSentenceSegmenter
                         continue;
                     }
                 }
-                List<WhisperPhraseFragment> cues = Split(source, text, entry, endOfTextToken);
+                // Word times replace the token rule where they add something: DTW, or a start the audio moved. Cues whose own
+                // times had to be recovered keep the token rule they were recovered with.
+                List<WhisperPhraseFragment>? cues = null;
+                if (!recoveredTimes && timeline?.Segments[index] is { Words: { Count: > 0 } words } timed &&
+                    (timed.Dtw || words.Any(word => word.StartFromOnset)) && entry.Units is { } timedUnits)
+                {
+                    cues = SplitByWords(source, text, timedUnits, words);
+                    if (cues is not null) wordTimedCount++;
+                }
+                cues ??= SplitByTokens(source, text, entry.Units);
                 // Preserve the old small final-cue clipping policy, but do not let splitting
                 // create earlier out-of-range subcues or a final subcue beginning beyond EOF.
                 if (WhisperOverrunTimestamp.IsLegacyFinalCue(source, index, original.Count, durationMs) &&
@@ -110,7 +116,18 @@ internal static class WhisperSentenceSegmenter
             WhisperOverrunTimestamp.AddDiagnosticSummary(overrunWarnings, overrunCount);
             warnings.AddRange(recoveryWarnings);
             warnings.AddRange(overrunWarnings);
-            warnings.Add($"字幕按句末标点分句（拆分 {splitCount} 处、合并相邻未完句 {merges} 处）；边界只取模型 token/原段时间，仍为 approximate，不是强制对齐。");
+            if (timeline is null || wordTimedCount == 0)
+                warnings.Add($"字幕按句末标点分句（拆分 {splitCount} 处、合并相邻未完句 {merges} 处）；边界只取模型 token/原段时间，仍为 approximate，不是强制对齐。");
+            else
+            {
+                string times = timeline.TimeSource is "dtw" or "mixed" ? "DTW 词级时间" : "模型 token 时间";
+                warnings.Add($"字幕按句末标点分句（拆分 {splitCount} 处、合并相邻未完句 {merges} 处）；拆分处取{times}，仍为 approximate，不是强制对齐。");
+                var onsetStarts = timeline.Segments.Where(segment => segment.Words is not null).SelectMany(segment => segment.Words!)
+                    .Where(word => word.StartFromOnset).Select(word => word.StartMs).ToHashSet();
+                int moved = merged.Count(cue => cue.StartMs is long start && onsetStarts.Contains(start));
+                if (moved > 0) warnings.Add($"{moved} 条字幕的开始时间按识别音频的音量移到开口处（保留约 0.1 秒提前量）；结束时间按原规则。");
+                if (timeline.SegmentsWithoutDtw > 0) warnings.Add($"{timeline.SegmentsWithoutDtw} 个原段没有 DTW 时间，按模型 token 时间分句。");
+            }
             if (preferredCuts > 0) warnings.Add($"{preferredCuts} 处长度保护边界优先采用原有分句标点或词间 token 停顿；未补写标点，也不保证是语义句末。");
             if (unchangedCount > 0) warnings.Add($"{unchangedCount} 个原段含句末标点但没有可用的 token 分句边界，保留原段时间，未按字数猜测。");
             return merged;
@@ -124,43 +141,90 @@ internal static class WhisperSentenceSegmenter
         }
     }
 
-    private static List<WhisperPhraseFragment> Split(TranscriptSegment source, string text, JsonElement entry, int endOfTextToken)
+    // The rule before M3.3, on the raw token offsets: a cue ends where its last token ends, the next starts where the next token starts.
+    private static List<WhisperPhraseFragment> SplitByTokens(TranscriptSegment source, string text, IReadOnlyList<WhisperTokenUnit>? units)
     {
-        if (!entry.TryGetProperty("tokens", out var array) || array.ValueKind != JsonValueKind.Array) return [new(source)];
-        var tokens = new List<(int End, long From, long To)>(); var joined = new StringBuilder(); long lastEnd = source.StartMs!.Value;
-        foreach (JsonElement item in array.EnumerateArray())
-        {
-            if (!item.TryGetProperty("id", out var id) || !id.TryGetInt32(out int tokenId) || tokenId < 0) return [new(source)];
-            if (tokenId >= endOfTextToken) continue; // Whisper control/timestamp tokens are not transcript words.
-            if (!item.TryGetProperty("text", out var value) || value.ValueKind != JsonValueKind.String) return [new(source)];
-            string part = value.GetString()!;
-            if (!TryOffsets(item, out long from, out long to) || from < lastEnd || to < from || to > source.EndMs) return [new(source)];
-            joined.Append(part); tokens.Add((joined.Length, from, to)); lastEnd = to;
-            if (joined.Length > TranscriptFiles.MaximumSegmentCharacters) return [new(source)];
-        }
-        if (joined.ToString() != text) return [new(source)];
+        if (units is null) return [new(source)];
+        long lastEnd = source.StartMs!.Value;
+        foreach (var unit in units)
+            if (unit.FromMs < lastEnd || unit.ToMs < unit.FromMs || unit.ToMs > source.EndMs) return [new(source)];
+            else lastEnd = unit.ToMs;
+        if (!Joins(units, text)) return [new(source)];
         var sentenceEnds = SentenceEnds(text).ToHashSet();
         int trimmedLength = text.TrimEnd().Length;
         var result = new List<WhisperPhraseFragment>(); int startCharacter = 0; long startTime = source.StartMs.Value;
-        for (int tokenIndex = 0; tokenIndex < tokens.Count - 1; tokenIndex++)
+        for (int unitIndex = 0; unitIndex < units.Count - 1; unitIndex++)
         {
-            int endCharacter = tokens[tokenIndex].End;
+            int endCharacter = units[unitIndex].End;
             if (endCharacter >= trimmedLength) break;
-            long endTime = tokens[tokenIndex].To, nextTime = tokens[tokenIndex + 1].From;
+            long endTime = units[unitIndex].ToMs, nextTime = units[unitIndex + 1].FromMs;
             if (endTime <= startTime || nextTime < endTime || nextTime >= source.EndMs) continue;
-            var boundary = sentenceEnds.Contains(endCharacter) ? WhisperPhraseBoundary.Sentence :
-                WhisperPhraseReflow.PreferredBoundary(text, endCharacter, nextTime - endTime);
-            if (boundary == WhisperPhraseBoundary.Raw) continue;
-            string sentence = text[startCharacter..endCharacter].Trim();
-            if (sentence.Length == 0) continue;
-            result.Add(new(source with { StartMs = startTime, EndMs = endTime, Text = sentence }, boundary,
-                SeparatorBefore(text, startCharacter)));
-            startCharacter = endCharacter; startTime = nextTime;
+            if (!Cut(source, text, sentenceEnds, ref startCharacter, ref startTime, endCharacter, endTime, nextTime, result)) continue;
         }
+        return Finish(source, text, startCharacter, startTime, result);
+    }
+
+    /// <summary>
+    /// M3.3: candidate boundaries lie between words. A cue ends where its last word ends, or later up to the time of the
+    /// punctuation after it but never past the next word's start; the next cue starts at that word's start. The first
+    /// cue starts at its first word's start when that is later than the raw cue start (the speech onset). The last cue
+    /// keeps the raw end. Null when the units do not spell the segment text.
+    /// </summary>
+    private static List<WhisperPhraseFragment>? SplitByWords(TranscriptSegment source, string text, IReadOnlyList<WhisperTokenUnit> units,
+        IReadOnlyList<WhisperWord> words)
+    {
+        if (!Joins(units, text) || words[^1].Last != units.Count - 1 || source.StartMs is not long rawStart || source.EndMs is not long rawEnd)
+            return null;
+        var sentenceEnds = SentenceEnds(text).ToHashSet();
+        int trimmedLength = text.TrimEnd().Length;
+        long firstStart = words[0].StartMs > rawStart && words[0].StartMs < rawEnd ? words[0].StartMs : rawStart;
+        var result = new List<WhisperPhraseFragment>(); int startCharacter = 0; long startTime = firstStart;
+        for (int wordIndex = 0; wordIndex < words.Count - 1; wordIndex++)
+        {
+            var word = words[wordIndex];
+            int endCharacter = units[word.Last].End;
+            if (endCharacter >= trimmedLength) break;
+            long nextTime = words[wordIndex + 1].StartMs;
+            long endTime = Math.Max(word.EndMs, Math.Min(word.PunctuationEndMs, nextTime));
+            if (endTime <= startTime || nextTime < endTime || nextTime >= rawEnd) continue;
+            Cut(source, text, sentenceEnds, ref startCharacter, ref startTime, endCharacter, endTime, nextTime, result);
+        }
+        return Finish(source, text, startCharacter, startTime, result);
+    }
+
+    private static bool Cut(TranscriptSegment source, string text, HashSet<int> sentenceEnds, ref int startCharacter, ref long startTime,
+        int endCharacter, long endTime, long nextTime, List<WhisperPhraseFragment> result)
+    {
+        var boundary = sentenceEnds.Contains(endCharacter) ? WhisperPhraseBoundary.Sentence :
+            WhisperPhraseReflow.PreferredBoundary(text, endCharacter, nextTime - endTime);
+        if (boundary == WhisperPhraseBoundary.Raw) return false;
+        string sentence = text[startCharacter..endCharacter].Trim();
+        if (sentence.Length == 0) return false;
+        result.Add(new(source with { StartMs = startTime, EndMs = endTime, Text = sentence }, boundary,
+            SeparatorBefore(text, startCharacter)));
+        startCharacter = endCharacter; startTime = nextTime;
+        return true;
+    }
+
+    private static List<WhisperPhraseFragment> Finish(TranscriptSegment source, string text, int startCharacter, long startTime,
+        List<WhisperPhraseFragment> result)
+    {
         string tail = text[startCharacter..].Trim();
         if (tail.Length > 0) result.Add(new(source with { StartMs = startTime, Text = tail },
             SeparatorBefore: SeparatorBefore(text, startCharacter)));
         return result.Count == 0 ? [new(source)] : result;
+    }
+
+    private static bool Joins(IReadOnlyList<WhisperTokenUnit> units, string text)
+    {
+        if (units.Count == 0 || units[^1].End != text.Length) return false;
+        int position = 0;
+        foreach (var unit in units)
+        {
+            if (string.CompareOrdinal(text, position, unit.Text, 0, unit.Text.Length) != 0) return false;
+            position += unit.Text.Length;
+        }
+        return position == text.Length;
     }
 
     private static string? SeparatorBefore(string text, int position)
@@ -192,13 +256,5 @@ internal static class WhisperSentenceSegmenter
                 '"' or '\'' or '”' or '’' or '」' or '』' or '》' or ')' or '）' or ']' or '】')) index++;
             yield return index + 1;
         }
-    }
-
-    private static bool TryOffsets(JsonElement value, out long from, out long to)
-    {
-        from = to = -1;
-        return value.ValueKind == JsonValueKind.Object && value.TryGetProperty("offsets", out var offsets) &&
-            offsets.ValueKind == JsonValueKind.Object && offsets.TryGetProperty("from", out var a) && a.TryGetInt64(out from) &&
-            offsets.TryGetProperty("to", out var b) && b.TryGetInt64(out to);
     }
 }

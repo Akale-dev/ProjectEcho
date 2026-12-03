@@ -13,6 +13,12 @@ if (args.Length == 3 && args[0] == "--m32-hold-lock-child") return M32SubtitleTe
 
 if (args.Length > 0 && args[0] == "-m" && args.Contains("-osrt"))
     return await M3WhisperTests.RunFixtureAsync(args);
+// M3.3: the production adapter reads the selected CLI's help before asking for DTW; the fixture answers like whisper-cli b5130.
+if (args.Length == 1 && args[0] == "--help")
+    return M33WordTimeTests.FixtureHelp();
+
+if (args.Length > 0 && args[0] == "--m33-word-time-probe")
+    return await M33WordTimeProbe.RunAsync(args);
 
 if (args.Length > 0 && args[0] == "--m3i-asr-saved-output-probe")
     return await M3iAsrSavedOutputProbe.RunAsync(args);
@@ -171,6 +177,7 @@ M3dTranscriptVersionTests.Register(Run, output);
 M3dWhisperTests.Register(Run, output);
 M3dPortableWhisperTests.Register(Run, output);
 M3eWhisperTimestampTests.Register(Run, output);
+M33WordTimeTests.Register(Run, output);
 M3iWhisperTimestampTests.Register(Run, output);
 M3iAsrEndBoundaryTests.Register(Run, output);
 M3iDiagnosticPresentationTests.Register(Run, output);
@@ -492,6 +499,8 @@ return summary.failed == 0 ? 0 : 1;
 
 void Run(string name, Action action)
 {
+    // Development aid: PROJECTECHO_TEST_FILTER runs only tests whose name contains it. Unset for every recorded regression run.
+    if (Environment.GetEnvironmentVariable("PROJECTECHO_TEST_FILTER") is { Length: > 0 } filter && !name.Contains(filter, StringComparison.OrdinalIgnoreCase)) return;
     try
     {
         action();

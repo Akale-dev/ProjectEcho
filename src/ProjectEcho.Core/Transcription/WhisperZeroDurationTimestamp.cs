@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 
 namespace ProjectEcho.Core.Transcription;
 
@@ -47,23 +46,16 @@ internal static class WhisperZeroDurationTimestamp
     // Only this cue's own complete lexical token sequence can restore its interval. The JSON/SRT
     // correspondence is verified for every cue before calling this method. No neighboring cue,
     // character count, epsilon duration, or clipped out-of-range token contributes a timestamp.
-    internal static bool TryRecover(TranscriptSegment source, string text, JsonElement entry,
-        int endOfTextToken, long durationMs, out TranscriptSegment recovered)
+    internal static bool TryRecover(TranscriptSegment source, string text, IReadOnlyList<WhisperTokenUnit>? units,
+        long durationMs, out TranscriptSegment recovered)
     {
         recovered = source;
-        if (!IsEligible(source, durationMs) || !entry.TryGetProperty("tokens", out var array) ||
-            array.ValueKind != JsonValueKind.Array) return false;
+        if (!IsEligible(source, durationMs) || units is null) return false;
         var joined = new StringBuilder(); long first = -1, last = -1;
-        foreach (JsonElement item in array.EnumerateArray())
+        // Units are the lexical tokens (control tokens left out); a character whisper.cpp split into byte tokens is one unit.
+        foreach (var unit in units)
         {
-            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var id) ||
-                !id.TryGetInt32(out int tokenId) || tokenId < 0) return false;
-            if (tokenId >= endOfTextToken) continue;
-            if (!item.TryGetProperty("text", out var value) || value.ValueKind != JsonValueKind.String ||
-                !item.TryGetProperty("offsets", out var offsets) || offsets.ValueKind != JsonValueKind.Object ||
-                !offsets.TryGetProperty("from", out var a) || !a.TryGetInt64(out long from) ||
-                !offsets.TryGetProperty("to", out var b) || !b.TryGetInt64(out long to)) return false;
-            string part = value.GetString()!;
+            string part = unit.Text; long from = unit.FromMs, to = unit.ToMs;
             // Zero-length lexical tokens cannot supply a supported duration, including punctuation.
             if (part.Length == 0 || from < 0 || to <= from || from < last || to > durationMs) return false;
             if (first < 0) first = from;

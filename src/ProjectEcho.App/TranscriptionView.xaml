@@ -48,6 +48,8 @@
       <StackPanel Grid.Column="4"><TextBlock Text="{DynamicResource Loc290505A7FF3514D5}" Style="{StaticResource FieldLabel}"/><TextBox x:Name="ThreadsBox" Text="2" MaxLength="2" AutomationProperties.Name="{DynamicResource Loc290505A7FF3514D5}"/></StackPanel>
       <StackPanel Grid.Column="6"><TextBlock Text="{DynamicResource LocC2A624809303D3A9}" Style="{StaticResource FieldLabel}" TextWrapping="NoWrap"/><TextBox x:Name="GpuDeviceBox" Text="0" MaxLength="2" AutomationProperties.Name="{DynamicResource LocC2A624809303D3A9}"/></StackPanel>
      </Grid>
+     <!-- M3.3: DTW word times for the word-level export and subtitle starts; on by default. -->
+     <CheckBox x:Name="WordTimestampsBox" IsChecked="True" Margin="0,14,0,0" HorizontalAlignment="Left" ToolTip="{DynamicResource Loc6D89DBE4CB4CB350}" AutomationProperties.Name="{DynamicResource LocB6313AC381B479A7}"><TextBlock Text="{DynamicResource LocB6313AC381B479A7}"/></CheckBox>
      <TextBlock Text="{DynamicResource LocD4F9EBF68D497070}" Style="{StaticResource FieldLabel}" Margin="0,14,0,5"/>
      <TextBox x:Name="InitialPromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="76" VerticalScrollBarVisibility="Auto" MaxLength="4000" AutomationProperties.Name="{DynamicResource LocD4F9EBF68D497070}"/>
      <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
@@ -65,7 +67,7 @@
        <DockPanel LastChildFill="True">
         <Button x:Name="RefreshButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" Margin="0,0,8,0" ToolTip="{DynamicResource LocB54FCCE8D92A39CF}" AutomationProperties.Name="{DynamicResource LocB54FCCE8D92A39CF}"><Path Data="{StaticResource IconRefresh}" Style="{StaticResource Icon}"/></Button>
         <Button x:Name="ExportTextButton" DockPanel.Dock="Right" Content="{DynamicResource LocC427FACC1C43327F}" Margin="8,0,0,0"/>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0"><Button x:Name="FindTimingErrorButton"/><Button x:Name="ExportSubtitlesButton" Content="{DynamicResource LocB6F9CDCE098B05BC}" Margin="0"/></StackPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0"><Button x:Name="FindTimingErrorButton"/><Button x:Name="ExportSubtitlesButton" Content="{DynamicResource LocB6F9CDCE098B05BC}" Margin="0"/><Button x:Name="ExportWordTimesButton" Content="{DynamicResource LocAFB349D525768DBA}" Margin="8,0,0,0" ToolTip="{DynamicResource Loc9D5447228AFB5AF5}" AutomationProperties.Name="{DynamicResource LocAFB349D525768DBA}"/></StackPanel>
         <!-- Each subtitle row carries a delete button (local:Ui.Deletable); its Click is handled in code. -->
         <ComboBox x:Name="RevisionBox" ItemTemplate="{StaticResource SubtitleChoiceTemplate}" TextSearch.TextPath="Name" MaxDropDownHeight="360" ToolTip="{DynamicResource Loc20392C4EE9287E9A}" AutomationProperties.Name="{DynamicResource Loc20392C4EE9287E9A}">
          <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}"><Setter Property="local:Ui.Deletable" Value="True"/></Style></ComboBox.ItemContainerStyle>

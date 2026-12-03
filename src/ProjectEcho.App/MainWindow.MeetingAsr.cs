@@ -142,6 +142,7 @@ public partial class MainWindow
             view.GpuDeviceBox.Text = (configuration?.GpuDeviceIndex ?? 0).ToString(CultureInfo.InvariantCulture);
             view.InitialPromptBox.Text = prompt ?? "";
             view.ModelLicenseBox.IsChecked = configuration?.ModelLicenseAcknowledged == true;
+            view.WordTimestampsBox.IsChecked = configuration?.WordTimestamps ?? true;
             view.LanguageBox.SelectedIndex = configuration?.Language == "zh" ? 1 : configuration?.Language == "en" ? 2 : 0;
             if (hardware == LocalTranscriptionHardware.Cuda)
             {
