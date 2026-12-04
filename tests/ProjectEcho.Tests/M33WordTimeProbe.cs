@@ -39,18 +39,29 @@ internal static class M33WordTimeProbe
         {
             foreach (var cue in revision.Segments)
                 lines.Add($"CUE {Seconds(cue.StartMs)}-{Seconds(cue.EndMs)}  before {Level(levels, cue.StartMs - 300, cue.StartMs),6:F1} dB  after {Level(levels, cue.StartMs, cue.StartMs + 300),6:F1} dB  {cue.Text}");
-            string export = Path.Combine(output, "words-export.json");
-            var exported = WhisperWordExporter.Export(meeting, revision.RevisionId, export);
-            lines.Add($"EXPORT {exported.TimeSource} onset={exported.SpeechOnsetFromAudio} words={exported.Words} rebuilt={exported.Rebuilt}");
-            using var words = JsonDocument.Parse(File.ReadAllBytes(export));
-            foreach (var segment in words.RootElement.GetProperty("segments").EnumerateArray())
+            // The export as saved with the audio, then as rebuilt from the run's output alone (words.json set aside for it).
+            foreach (bool rebuild in new[] { false, true })
             {
-                lines.Add($"SEG {segment.GetProperty("start").GetDecimal():F2}-{segment.GetProperty("end").GetDecimal():F2} {segment.GetProperty("text").GetString()}");
-                foreach (var word in segment.GetProperty("words").EnumerateArray())
+                string saved = Path.Combine(result.AttemptDirectory, WhisperWordExporter.WordsFileName), aside = saved + ".probe-aside";
+                if (rebuild && File.Exists(saved)) File.Move(saved, aside);
+                try
                 {
-                    long start = (long)(word.GetProperty("start").GetDecimal() * 1000), end = (long)(word.GetProperty("end").GetDecimal() * 1000);
-                    lines.Add($"   {start / 1000d,7:F2}-{end / 1000d,7:F2}  {Level(levels, start, end),6:F1} dB  {word.GetProperty("word").GetString()}");
+                    string export = Path.Combine(output, rebuild ? "words-rebuilt.json" : "words-export.json");
+                    var exported = WhisperWordExporter.Export(meeting, revision.RevisionId, export);
+                    lines.Add($"{(rebuild ? "REBUILT" : "EXPORT")} {exported.TimeSource} onset={exported.SpeechOnsetFromAudio} words={exported.Words} " +
+                        $"rebuilt={exported.Rebuilt} segmentsWithoutWords={exported.SegmentsWithoutWords}");
+                    using var words = JsonDocument.Parse(File.ReadAllBytes(export));
+                    foreach (var segment in words.RootElement.GetProperty("segments").EnumerateArray())
+                    {
+                        lines.Add($"SEG {Seconds(segment.GetProperty("start"))}-{Seconds(segment.GetProperty("end"))} {segment.GetProperty("text").GetString()}");
+                        foreach (var word in segment.GetProperty("words").EnumerateArray())
+                        {
+                            long start = (long)(word.GetProperty("start").GetDecimal() * 1000), end = (long)(word.GetProperty("end").GetDecimal() * 1000);
+                            lines.Add($"   {start / 1000d,7:F2}-{end / 1000d,7:F2}  {Level(levels, start, end),6:F1} dB  {word.GetProperty("word").GetString()}");
+                        }
+                    }
                 }
+                finally { if (rebuild && File.Exists(aside)) File.Move(aside, saved); }
             }
         }
         File.WriteAllLines(Path.Combine(output, "probe-report.txt"), lines);
@@ -59,6 +70,8 @@ internal static class M33WordTimeProbe
     }
 
     private static string Seconds(long? milliseconds) => milliseconds is long ms ? (ms / 1000d).ToString("F2").PadLeft(7) : "  -    ";
+
+    private static string Seconds(JsonElement value) => value.ValueKind == JsonValueKind.Null ? "null" : value.GetDecimal().ToString("F2");
 
     // Mean level of 20 ms frames in [start, end), dBFS.
     private static double Level(float[] levels, long? startMs, long? endMs)

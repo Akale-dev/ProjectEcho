@@ -18,5 +18,12 @@
   "时间来自模型 token 时间（这次识别没有 DTW）。": "Times come from the model's token times (this recognition run had no DTW).",
   "这次识别早于 M3.3 或缺少词表文件，已按识别输出重建，开始时间未按音量对齐。": "Rebuilt from the recognition output (the run predates M3.3 or its word list is missing); start times were not aligned to the audio.",
   "内容为原始识别结果，不含人工修改；时间为近似值。": "It contains the original recognition, without your edits; times are approximate.",
-  "先读取字幕版本。": "Load a subtitle version first."
+  "先读取字幕版本。": "Load a subtitle version first.",
+  "词级时间已保存": "Word-level times saved",
+  "{0} 段没有可核对的词级时间，这些段只有文字。": "{0} segments have no word times that could be checked; they contain text only.",
+  "这份字幕来自早期版本的识别，只保存了分段时间，没有词级时间；重新识别后才能导出。": "These subtitles come from a recognition run by an earlier version, which kept only segment times. Recognize the meeting again to export word-level times.",
+  "找不到这次识别的 token 输出（whisper-output.json），没有词级时间。": "The recognition run's token output (whisper-output.json) was not found, so there are no word-level times.",
+  "这次识别的 token 输出无法读取，没有词级时间。": "The recognition run's token output cannot be read, so there are no word-level times.",
+  "这次识别没有可核对的词级时间（token 与文字对不上或时间无效）。": "This recognition run has no word-level times that could be checked (the tokens do not match the text, or their times are invalid).",
+  "这次识别的 token 输出（whisper-output.json）与字幕原稿对不上（段数、文字或时间不一致），没有可核对的词级时间。": "The recognition run's token output (whisper-output.json) does not match its original subtitles (segment count, text or times differ), so there are no word-level times that could be checked."
 }

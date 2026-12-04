@@ -5,19 +5,29 @@ using System.Text.Unicode;
 
 namespace ProjectEcho.Core.Transcription;
 
+/// <summary>The raw times of one token, in milliseconds; <see cref="DtwMs"/> when whisper-cli computed one.</summary>
+internal readonly record struct WhisperTokenSpan(long FromMs, long ToMs, long? DtwMs);
+
 /// <summary>
 /// One lexical unit of a Whisper segment (M3.3): a text token, or the few consecutive tokens that only together spell
 /// whole characters (whisper.cpp splits a rare character into byte tokens). <see cref="End"/> is the character position
-/// right after this unit in the segment's token text. Times are milliseconds: the raw token offsets, and the DTW time
-/// of the unit's last token when whisper-cli computed one.
+/// right after this unit in the segment's token text. Times are milliseconds: the first token's start, the last token's
+/// end and the last token's DTW time. <see cref="Parts"/> keeps every joined token's own times, so a rule that checks
+/// token times checks each of them, not only the outer ones. <see cref="ProbabilityCount"/> counts the tokens that had a
+/// valid probability (0 to 1); <see cref="ProbabilitySum"/> is their sum.
 /// </summary>
 internal sealed record WhisperTokenUnit(string Text, int End, long FromMs, long ToMs, long? DtwMs,
-    double ProbabilitySum, int ProbabilityCount);
+    double ProbabilitySum, int ProbabilityCount, IReadOnlyList<WhisperTokenSpan>? Parts = null)
+{
+    /// <summary>The times of each token of this unit (one entry for an ordinary token).</summary>
+    public IReadOnlyList<WhisperTokenSpan> Spans => Parts ?? [new(FromMs, ToMs, DtwMs)];
+}
 
 /// <summary>A raw Whisper segment; <see cref="Units"/> is null when its tokens are missing or malformed.</summary>
 internal sealed record WhisperJsonSegment(string Text, long FromMs, long ToMs, IReadOnlyList<WhisperTokenUnit>? Units);
 
-internal sealed record WhisperJsonResult(bool Multilingual, string? Language, IReadOnlyList<WhisperJsonSegment> Segments)
+/// <summary><see cref="HasTokens"/> is false for output without token lists (whisper-cli -oj, used before M3B).</summary>
+internal sealed record WhisperJsonResult(bool Multilingual, string? Language, IReadOnlyList<WhisperJsonSegment> Segments, bool HasTokens = true)
 {
     public bool HasDtw => Segments.Any(segment => segment.Units?.Any(unit => unit.DtwMs is not null) == true);
 }
@@ -25,7 +35,9 @@ internal sealed record WhisperJsonResult(bool Multilingual, string? Language, IR
 /// <summary>
 /// Reads whisper-cli's full JSON (-ojf) from its bytes. Token text is taken as raw UTF-8, so a character whisper.cpp
 /// split across tokens is joined again instead of making the whole file unreadable; everything else is validated as
-/// strictly as before. Control tokens (id at or above end-of-text) are not text.
+/// strictly as before. Control tokens (id at or above end-of-text) are not text. A token not as whisper-cli writes it (a
+/// field missing, null or of another type) leaves only its own segment without units; the file, its segments with their
+/// text and times, must be whole.
 /// </summary>
 internal static class WhisperTokenJson
 {
@@ -49,27 +61,41 @@ internal static class WhisperTokenJson
         if (entries.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Whisper JSON 缺少分段数组。");
         if (entries.GetArrayLength() > TranscriptFiles.MaximumSegments) throw new InvalidDataException("Whisper JSON 超过五万段。");
         int endOfText = multilingual ? 50257 : 50256;
-        var segments = new List<WhisperJsonSegment>(entries.GetArrayLength());
+        var segments = new List<WhisperJsonSegment>(entries.GetArrayLength()); bool tokenLists = false;
         foreach (JsonElement entry in entries.EnumerateArray())
         {
             token.ThrowIfCancellationRequested();
             if (entry.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Whisper JSON 分段无效。");
             string text = entry.GetProperty("text").GetString() ?? throw new InvalidDataException("Whisper JSON 分段缺少文字。");
             if (!TryOffsets(entry, out long from, out long to)) throw new InvalidDataException("Whisper JSON 分段缺少时间。");
+            tokenLists |= entry.TryGetProperty("tokens", out var list) && list.ValueKind == JsonValueKind.Array;
             segments.Add(new(text, from, to, Units(entry, endOfText)));
         }
-        return new(multilingual, language, segments);
+        return new(multilingual, language, segments, tokenLists);
+    }
+
+    /// <summary>True when the units spell exactly the segment text, in order.</summary>
+    internal static bool Spells(IReadOnlyList<WhisperTokenUnit> units, string text)
+    {
+        if (units.Count == 0 || units[^1].End != text.Length) return false;
+        int position = 0;
+        foreach (var unit in units)
+        {
+            if (string.CompareOrdinal(text, position, unit.Text, 0, unit.Text.Length) != 0) return false;
+            position += unit.Text.Length;
+        }
+        return position == text.Length;
     }
 
     private static List<WhisperTokenUnit>? Units(JsonElement entry, int endOfText)
     {
         if (!entry.TryGetProperty("tokens", out var array) || array.ValueKind != JsonValueKind.Array) return null;
         var units = new List<WhisperTokenUnit>();
-        var pending = new List<byte>(); int pendingTokens = 0, end = 0, probabilityCount = 0;
+        var pending = new List<byte>(); var spans = new List<WhisperTokenSpan>(); int pendingTokens = 0, end = 0, probabilityCount = 0;
         long from = 0, to = 0; long? dtw = null; double probabilitySum = 0;
         foreach (JsonElement item in array.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var id) ||
+            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number ||
                 !id.TryGetInt32(out int tokenId) || tokenId < 0) return null;
             if (tokenId >= endOfText)
             {
@@ -84,8 +110,10 @@ internal static class WhisperTokenJson
             to = tokenTo; pendingTokens++;
             dtw = item.TryGetProperty("t_dtw", out var time) && time.ValueKind == JsonValueKind.Number &&
                 time.TryGetInt64(out long centiseconds) && centiseconds is >= 0 and < long.MaxValue / 10 ? centiseconds * 10 : null;
+            spans.Add(new(tokenFrom, tokenTo, dtw));
+            // Only a probability (0 to 1) counts; any other number is treated as missing.
             if (item.TryGetProperty("p", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetDouble(out double probability) &&
-                double.IsFinite(probability)) { probabilitySum += probability; probabilityCount++; }
+                probability is >= 0 and <= 1) { probabilitySum += probability; probabilityCount++; }
             switch (Completeness(CollectionsMarshal.AsSpan(pending)))
             {
                 case Utf8State.Incomplete:
@@ -96,8 +124,8 @@ internal static class WhisperTokenJson
             string unit = Encoding.UTF8.GetString(CollectionsMarshal.AsSpan(pending));
             end += unit.Length;
             if (end > TranscriptFiles.MaximumSegmentCharacters) return null;
-            units.Add(new(unit, end, from, to, dtw, probabilitySum, probabilityCount));
-            pending.Clear(); pendingTokens = 0; probabilitySum = 0; probabilityCount = 0;
+            units.Add(new(unit, end, from, to, dtw, probabilitySum, probabilityCount, spans.Count > 1 ? spans.ToArray() : null));
+            pending.Clear(); spans.Clear(); pendingTokens = 0; probabilitySum = 0; probabilityCount = 0;
         }
         return pendingTokens > 0 ? null : units;
     }
@@ -168,11 +196,12 @@ internal static class WhisperTokenJson
         return value;
     }
 
+    /// <summary>The whole-millisecond offsets of a segment or token; false, never an exception, when either is missing or no integer (null included).</summary>
     internal static bool TryOffsets(JsonElement value, out long from, out long to)
     {
         from = to = -1;
         return value.ValueKind == JsonValueKind.Object && value.TryGetProperty("offsets", out var offsets) &&
-            offsets.ValueKind == JsonValueKind.Object && offsets.TryGetProperty("from", out var a) && a.TryGetInt64(out from) &&
-            offsets.TryGetProperty("to", out var b) && b.TryGetInt64(out to);
+            offsets.ValueKind == JsonValueKind.Object && offsets.TryGetProperty("from", out var a) && a.ValueKind == JsonValueKind.Number &&
+            a.TryGetInt64(out from) && offsets.TryGetProperty("to", out var b) && b.ValueKind == JsonValueKind.Number && b.TryGetInt64(out to);
     }
 }

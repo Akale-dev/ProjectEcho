@@ -126,7 +126,7 @@ internal static class WhisperSentenceSegmenter
                     .Where(word => word.StartFromOnset).Select(word => word.StartMs).ToHashSet();
                 int moved = merged.Count(cue => cue.StartMs is long start && onsetStarts.Contains(start));
                 if (moved > 0) warnings.Add($"{moved} 条字幕的开始时间按识别音频的音量移到开口处（保留约 0.1 秒提前量）；结束时间按原规则。");
-                if (timeline.SegmentsWithoutDtw > 0) warnings.Add($"{timeline.SegmentsWithoutDtw} 个原段没有 DTW 时间，按模型 token 时间分句。");
+                if (timeline.SegmentsWithoutDtw > 0) warnings.Add($"{timeline.SegmentsWithoutDtw} 个原段没有可用的 DTW 时间，词时间取模型 token 时间。");
             }
             if (preferredCuts > 0) warnings.Add($"{preferredCuts} 处长度保护边界优先采用原有分句标点或词间 token 停顿；未补写标点，也不保证是语义句末。");
             if (unchangedCount > 0) warnings.Add($"{unchangedCount} 个原段含句末标点但没有可用的 token 分句边界，保留原段时间，未按字数猜测。");
@@ -146,10 +146,12 @@ internal static class WhisperSentenceSegmenter
     {
         if (units is null) return [new(source)];
         long lastEnd = source.StartMs!.Value;
+        // Every token counts, also each byte token of a joined character.
         foreach (var unit in units)
-            if (unit.FromMs < lastEnd || unit.ToMs < unit.FromMs || unit.ToMs > source.EndMs) return [new(source)];
-            else lastEnd = unit.ToMs;
-        if (!Joins(units, text)) return [new(source)];
+            foreach (var span in unit.Spans)
+                if (span.FromMs < lastEnd || span.ToMs < span.FromMs || span.ToMs > source.EndMs) return [new(source)];
+                else lastEnd = span.ToMs;
+        if (!WhisperTokenJson.Spells(units, text)) return [new(source)];
         var sentenceEnds = SentenceEnds(text).ToHashSet();
         int trimmedLength = text.TrimEnd().Length;
         var result = new List<WhisperPhraseFragment>(); int startCharacter = 0; long startTime = source.StartMs.Value;
@@ -167,17 +169,18 @@ internal static class WhisperSentenceSegmenter
     /// <summary>
     /// M3.3: candidate boundaries lie between words. A cue ends where its last word ends, or later up to the time of the
     /// punctuation after it but never past the next word's start; the next cue starts at that word's start. The first
-    /// cue starts at its first word's start when that is later than the raw cue start (the speech onset). The last cue
-    /// keeps the raw end. Null when the units do not spell the segment text.
+    /// cue starts at its first word's start when that is later than the raw cue start and still before that word's end
+    /// (the speech onset, or where the previous word ended); a first word pressed to zero length by the word before it
+    /// leaves the raw start. The last cue keeps the raw end. Null when the units do not spell the segment text.
     /// </summary>
     private static List<WhisperPhraseFragment>? SplitByWords(TranscriptSegment source, string text, IReadOnlyList<WhisperTokenUnit> units,
         IReadOnlyList<WhisperWord> words)
     {
-        if (!Joins(units, text) || words[^1].Last != units.Count - 1 || source.StartMs is not long rawStart || source.EndMs is not long rawEnd)
+        if (!WhisperTokenJson.Spells(units, text) || words[^1].Last != units.Count - 1 || source.StartMs is not long rawStart || source.EndMs is not long rawEnd)
             return null;
         var sentenceEnds = SentenceEnds(text).ToHashSet();
         int trimmedLength = text.TrimEnd().Length;
-        long firstStart = words[0].StartMs > rawStart && words[0].StartMs < rawEnd ? words[0].StartMs : rawStart;
+        long firstStart = words[0].StartMs > rawStart && words[0].StartMs < Math.Min(rawEnd, words[0].EndMs) ? words[0].StartMs : rawStart;
         var result = new List<WhisperPhraseFragment>(); int startCharacter = 0; long startTime = firstStart;
         for (int wordIndex = 0; wordIndex < words.Count - 1; wordIndex++)
         {
@@ -213,18 +216,6 @@ internal static class WhisperSentenceSegmenter
         if (tail.Length > 0) result.Add(new(source with { StartMs = startTime, Text = tail },
             SeparatorBefore: SeparatorBefore(text, startCharacter)));
         return result.Count == 0 ? [new(source)] : result;
-    }
-
-    private static bool Joins(IReadOnlyList<WhisperTokenUnit> units, string text)
-    {
-        if (units.Count == 0 || units[^1].End != text.Length) return false;
-        int position = 0;
-        foreach (var unit in units)
-        {
-            if (string.CompareOrdinal(text, position, unit.Text, 0, unit.Text.Length) != 0) return false;
-            position += unit.Text.Length;
-        }
-        return position == text.Length;
     }
 
     private static string? SeparatorBefore(string text, int position)

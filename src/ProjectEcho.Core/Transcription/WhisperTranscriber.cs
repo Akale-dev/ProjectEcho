@@ -65,7 +65,7 @@ public static class WhisperTranscriber
         WhisperChild? child = null; bool modelHashReused = false;
         // M3.3 word-level time: what was asked of whisper-cli and what came back.
         string? modelPreset = null; WhisperDtwPlan? dtw = null; WhisperWordTimeline? timeline = null; SpeechEnergy? energy = null;
-        string? wordsFile = null, wordsIssue = null;
+        string? wordsFile = null, wordsSha256 = null, wordsIssue = null;
         var hardwareParser = new WhisperHardwareParser(request.Configuration.Hardware);
         try
         {
@@ -148,29 +148,34 @@ public static class WhisperTranscriber
                 { status = "NoSpeech"; message = "模型未返回字幕；原始输出保留，不能据此保证录音没有讲话。"; }
                 else
                 {
-                    // Word times for both the subtitles and the word-level JSON, built once while the audio still exists.
+                    // Word times for both the subtitles and the word-level JSON, built once while the audio still exists and
+                    // checked against the SRT cues the subtitles are imported from. They are optional: whatever goes wrong
+                    // with them (other than cancelling) leaves the subtitles to the rule before M3.3 and is reported.
                     try
                     {
                         var json = WhisperTokenJson.Parse(TranscriptFiles.ReadBounded(outputBase + ".json", cancellationToken, WhisperTokenJson.MaximumBytes), cancellationToken);
-                        timeline = WhisperWordTimeline.Build(json, dtw.Applied && json.HasDtw, energy, request.MeetingDurationMs, cancellationToken);
+                        var cues = TranscriptParser.Parse(resultBytes, ".srt", request.MeetingId, []);
+                        timeline = WhisperWordTimeline.Build(json, cues, dtw.Applied && json.HasDtw, energy, request.MeetingDurationMs, cancellationToken);
+                        if (timeline.WordCount == 0) wordsIssue = "这次识别没有可核对的词级时间（token 与文字对不上或时间无效）。";
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or
-                        InvalidOperationException or KeyNotFoundException or FormatException)
-                    { wordsIssue = "未取得词级时间：" + ex.Message; }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    { timeline = null; wordsIssue = "未取得词级时间：" + ex.Message; }
                     string modelName = request.Configuration.ModelName ?? Path.GetFileName(request.Configuration.ModelPath);
                     revision = TranscriptService.ImportWhisperTimed(new(meeting, request.MeetingId, request.MeetingDurationMs, srt,
                         "whisper.cpp（本地，待人工校对）", modelName, IsSynthetic: request.IsSynthetic), outputBase + ".json", timeline, cancellationToken);
-                    if (timeline is not null)
+                    if (timeline is { WordCount: > 0 })
                     {
-                        // The subtitle is published; a missing word file only means the export rebuilds it without the audio onset.
+                        // The subtitle is published: nothing about the optional word file may turn this run into a failure. A
+                        // missing word file only means the export rebuilds it without the audio onset. Its hash in
+                        // attempt.json lets the export tell this file from a changed one.
                         try
                         {
-                            TranscriptFiles.WriteNew(TranscriptFiles.Inside(attempt, WhisperWordExporter.WordsFileName), WhisperWordDocument.Write(timeline,
-                                new(request.MeetingId, revision.RevisionId, Path.GetFileName(attempt), modelName, request.Configuration.Language,
-                                    timeline.TimeSource == "token-offsets" ? null : modelPreset, RebuiltLater: false)));
-                            wordsFile = WhisperWordExporter.WordsFileName;
+                            byte[] words = WhisperWordDocument.Write(timeline, new(request.MeetingId, revision.RevisionId, Path.GetFileName(attempt), modelName,
+                                request.Configuration.Language, timeline.TimeSource == "token-offsets" ? null : modelPreset, RebuiltLater: false));
+                            TranscriptFiles.WriteNew(TranscriptFiles.Inside(attempt, WhisperWordExporter.WordsFileName), words);
+                            wordsFile = WhisperWordExporter.WordsFileName; wordsSha256 = TranscriptFiles.Hash(words);
                         }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                        catch (Exception ex) when (ex is not OperationCanceledException)
                         { wordsIssue = "词级时间文件未保存：" + ex.Message; }
                     }
                     status = "Succeeded";
@@ -192,6 +197,8 @@ public static class WhisperTranscriber
                     if (zeroWarnings.Length > 20) message += "\n其余零时长诊断保存在本版原稿和本次 attempt.json，全部原始字幕仍保留。";
                     if (dtw.Requested && !(dtw.Applied && timeline?.Json.HasDtw == true))
                         message += "\n" + (dtw.Applied ? "识别程序没有返回 DTW 时间，词时间按模型 token 时间。" : dtw.Reason);
+                    if (timeline is { WordCount: > 0, SegmentsWithoutWords: > 0 and var missing })
+                        message += $"\n{missing} 段没有可核对的词级时间，导出的词级时间里这些段只有文字。";
                     if (wordsIssue is not null) message += "\n" + wordsIssue;
                 }
             }
@@ -247,7 +254,7 @@ public static class WhisperTranscriber
                     dtwNote = dtw?.Reason, dtwTimesReturned = timeline?.Json.HasDtw, timeSource = timeline?.TimeSource,
                     speechOnsetFromAudio = timeline?.OnsetFromAudio, words = timeline?.WordCount,
                     wordsStartingAtSpeechOnset = timeline?.WordsWithOnset, segmentsWithoutDtw = timeline?.SegmentsWithoutDtw,
-                    segmentsWithoutWords = timeline?.SegmentsWithoutWords, wordsFile, wordsIssue,
+                    segmentsWithoutWords = timeline?.SegmentsWithoutWords, wordsFile, wordsSha256, wordsIssue,
                     wordPolicy = WhisperWordTimeline.Policy, onsetPolicy = SpeechEnergy.Policy,
                     subtitleTimePolicy = WhisperSentenceSegmenter.WordTimePolicy
                 },

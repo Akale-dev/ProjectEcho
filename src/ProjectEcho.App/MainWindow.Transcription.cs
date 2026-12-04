@@ -763,7 +763,8 @@ public partial class MainWindow
     private void PickTranscriptExport()
     {
         if (WindowCloseRequested || transcriptBusy || !transcriptionView!.ExportSubtitlesButton.IsEnabled) return;
-        StartTranscriptWork(PickValidatedTranscriptExportAsync, reportReviewErrors: true);
+        // As for the word export: a failure is logged in the meeting of the shown subtitle, also for a search result.
+        StartTranscriptWork(PickValidatedTranscriptExportAsync, logDirectory: visibleSegment?.Directory ?? transcriptMeeting, reportReviewErrors: true);
     }
 
     private async Task PickValidatedTranscriptExportAsync()
@@ -802,17 +803,30 @@ public partial class MainWindow
     private void PickWordTimesExport()
     {
         if (WindowCloseRequested || transcriptBusy || !transcriptionView!.ExportWordTimesButton.IsEnabled) return;
-        StartTranscriptWork(PickWordTimesExportAsync, reportReviewErrors: true);
+        // A failure is logged in the meeting of the shown subtitle, which may be a search result from another meeting.
+        StartTranscriptWork(PickWordTimesExportAsync, logDirectory: visibleSegment?.Directory ?? transcriptMeeting, reportReviewErrors: true);
     }
 
     // M3.3: the word-level JSON of the recognition run the shown subtitle comes from, whatever was edited since.
     private async Task PickWordTimesExportAsync()
     {
         var revision = visibleSegment?.Revision ?? visibleRevision ?? throw new InvalidOperationException(UiText.T("先读取字幕版本。"));
-        string directory = ValidateRecordingDirectory(visibleSegment?.Directory ?? transcriptMeeting ?? throw new InvalidOperationException(UiText.T("先选择字幕所属会议。")));
+        string? shownAtClick = visibleSegment?.Directory ?? transcriptMeeting;
+        string directory = ValidateRecordingDirectory(shownAtClick ?? throw new InvalidOperationException(UiText.T("先选择字幕所属会议。")));
+        string? meetingAtClick = selectedMeetingDirectory;
+        // The export belongs to what was shown at the click: the meeting chosen in the library and the subtitle on the page,
+        // which may be a search result from another meeting. The meeting list stays usable while the source is checked; the
+        // export goes on, and says how it went, only while both are still shown. Otherwise it is dropped, also when it failed
+        // (its reason would concern a subtitle no longer shown), so one meeting's words or notices never land on another.
+        bool StillShown() => !WindowCloseRequested && string.Equals(selectedMeetingDirectory, meetingAtClick, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(visibleSegment?.Directory ?? transcriptMeeting, shownAtClick, StringComparison.OrdinalIgnoreCase) &&
+            (visibleSegment?.Revision ?? visibleRevision)?.RevisionId == revision.RevisionId;
         var token = transcriptCancellation!.Token;
-        try { await Task.Run(() => WhisperWordExporter.EnsureAvailable(directory, revision.RevisionId, token), token); }
+        WhisperWordExportSource prepared;
+        try { prepared = await Task.Run(() => WhisperWordExporter.Prepare(directory, revision.RevisionId, token), token); }
+        catch (Exception ex) when (ex is not OperationCanceledException && !StillShown()) { return; }
         catch (InvalidDataException ex) { ReportReviewError(UiText.T(ex.Message), UiText.T("没有词级时间")); return; }
+        if (!StillShown()) return;
         string destination;
         if (wordTimesDestinationForSmoke is { } chosen) destination = chosen(directory);
         else
@@ -825,12 +839,19 @@ public partial class MainWindow
             if (picker.ShowDialog(this) != true) return;
             destination = picker.FileName;
         }
-        var result = await Task.Run(() => WhisperWordExporter.Export(directory, revision.RevisionId, destination, token, overwrite: true), token);
+        var result = await Task.Run(() => WhisperWordExporter.Write(prepared, destination, token, overwrite: true), token);
         string source = result.Rebuilt ? "这次识别早于 M3.3 或缺少词表文件，已按识别输出重建，开始时间未按音量对齐。" :
             result.TimeSource == "dtw" ? (result.SpeechOnsetFromAudio ? "时间来自 DTW，词的开始按音量移到了开口处。" : "时间来自 DTW。") :
             result.TimeSource == "mixed" ? "时间来自 DTW，部分段为模型 token 时间。" : "时间来自模型 token 时间（这次识别没有 DTW）。";
-        LogMeeting(directory, "export", $"词级时间已导出（{result.Words} 个词，{result.TimeSource}{(result.Rebuilt ? "，按识别输出重建" : "")}）；内容为原始识别结果。");
-        transcriptionView!.StatusText.Text = UiText.T("词级时间已保存：") + result.Path + "\n" + UiText.T(source) + "\n" + UiText.T("内容为原始识别结果，不含人工修改；时间为近似值。");
+        string gaps = result.SegmentsWithoutWords > 0 ? UiText.F($"{result.SegmentsWithoutWords} 段没有可核对的词级时间，这些段只有文字。") : "";
+        LogMeeting(directory, "export", $"词级时间已导出（{result.Words} 个词，{result.TimeSource}{(result.Rebuilt ? "，按识别输出重建" : "")}" +
+            $"{(result.SegmentsWithoutWords > 0 ? $"，{result.SegmentsWithoutWords} 段无词级时间" : "")}）；内容为原始识别结果。");
+        // The outcome is told only while what it was exported from is still shown (the file is written either way).
+        if (!StillShown()) return;
+        transcriptionView!.StatusText.Text = UiText.T("词级时间已保存：") + result.Path + "\n" + UiText.T(source) +
+            (gaps.Length > 0 ? "\n" + gaps : "") + "\n" + UiText.T("内容为原始识别结果，不含人工修改；时间为近似值。");
+        // The review page has no status line: segments the file has no word times for are said in a notice.
+        if (gaps.Length > 0) ReportReviewError(gaps, UiText.T("词级时间已保存"));
     }
 
     // Only the synthetic WPF harness supplies this; production always asks with the save dialog.

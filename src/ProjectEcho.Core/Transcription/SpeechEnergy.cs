@@ -4,14 +4,19 @@ namespace ProjectEcho.Core.Transcription;
 /// Loudness of the 16 kHz recognition audio in 20 ms frames (M3.3). It is used only to move a word or subtitle start
 /// later, to where sound clearly begins after a silence of at least 240 ms, keeping 100 ms before it. Of several such
 /// beginnings before the word's end the first is taken: a DTW end that lands in the next word must not push the start
-/// past the word's own sound, and a start that stays a little early is safer for replay than one that cuts speech. A
-/// start never moves earlier, never reaches the word's end, and stays put when the audio before it has no clear silence
-/// (steady noise, music, crosstalk). A sound of one or two frames (a click) does not count as a beginning. Speech
-/// detection by loudness is approximate; times stay "approximate".
+/// past the word's own sound, and a start that stays a little early is safer for replay than one that cuts speech.
+/// When the range begins less than 240 ms after the word before ended, sound right at its start is that word's tail.
+/// Otherwise (the first word, or a segment that starts at least 240 ms after the word before) no word is heard before
+/// the range, so the time before it counts as silence: sound right at its start is this word's own beginning and nothing
+/// moves, and sound after a shorter silence at its start is a beginning too (the start then moves by less than 140 ms:
+/// that silence minus the 100 ms kept). A start never moves earlier, never reaches the word's end, and stays put when the
+/// audio before it has no clear silence (steady noise, music, crosstalk). A beginning stays loud in 3 of its first 5
+/// frames: a sound of one or two frames (a click) does not count, also right at the word's end (the frames after the end
+/// decide) or at the end of the audio. Speech detection by loudness is approximate; times stay "approximate".
 /// </summary>
 internal sealed class SpeechEnergy
 {
-    internal const string Policy = "m3.3-20ms-rms-first-onset-after-240ms-silence-30db-below-peak-100ms-preroll-v2";
+    internal const string Policy = "m3.3-20ms-rms-first-onset-after-240ms-silence-tail-only-within-240ms-of-word-before-30db-below-peak-100ms-preroll-v4";
     internal const int FrameMs = 20, SamplesPerFrame = 320, PrerollMs = 100;
     internal const int MinimumSilenceFrames = 12;       // 240 ms
     private const int AnalysisFrames = 1500;            // look back at most 30 s before a word's end
@@ -30,8 +35,10 @@ internal sealed class SpeechEnergy
     /// <summary>
     /// The time sound begins, for a word that ends at <paramref name="endMs"/>, after the first clear silence at or after
     /// <paramref name="startMs"/> (within the last 30 s); null when no sound follows a clear silence in that range.
+    /// <paramref name="afterWord"/>: the range begins less than 240 ms after the word before ended, so sound right at its
+    /// start may be that word's tail. Without it the time before the range counts as 240 ms of silence.
     /// </summary>
-    internal long? FindOnset(long startMs, long endMs)
+    internal long? FindOnset(long startMs, long endMs, bool afterWord = true)
     {
         if (startMs < 0 || endMs <= startMs || levels.Length == 0) return null;
         int first = (int)Math.Min(startMs / FrameMs, levels.Length), last = (int)Math.Min((endMs - 1) / FrameMs, levels.Length - 1);
@@ -45,14 +52,15 @@ internal sealed class SpeechEnergy
         float noise = sorted[count / 10];
         if (reference < SpeechFloorDb || reference - noise < MinimumContrastDb) return null;
         double threshold = Math.Max(reference - RelativeThresholdDb, noise + NoiseMarginDb);
-        // A sound right at the start belongs to the word before (its tail); only a sound after a clear silence begins this one.
-        int silent = 0;
+        // After a word, a sound right at the start is its tail; only a sound after a clear silence begins this one. With
+        // no word heard before the range, the time before it is that silence.
+        int silent = afterWord ? 0 : MinimumSilenceFrames;
         for (int index = first; index <= last; index++)
         {
             bool loud = levels[index] >= threshold;
             if (loud && silent >= MinimumSilenceFrames)
             {
-                if (Sustained(index, last, threshold)) return (long)index * FrameMs;
+                if (Sustained(index, threshold)) return (long)index * FrameMs;
                 silent++; // a click inside the silence is part of it
                 continue;
             }
@@ -61,11 +69,14 @@ internal sealed class SpeechEnergy
         return null;
     }
 
-    private bool Sustained(int index, int last, double threshold)
+    // Loud in 3 of the 5 frames from here; the frames after the word's end count too (a word's sound outlasts its DTW
+    // end), so a click right at the end is not taken for a beginning. The end of the audio leaves fewer frames to look
+    // at but not fewer to be loud: a sound too short to tell from a click is never a beginning.
+    private bool Sustained(int index, double threshold)
     {
-        int end = Math.Min(index + SustainFrames - 1, last), loud = 0;
+        int end = Math.Min(index + SustainFrames - 1, levels.Length - 1), loud = 0;
         for (int frame = index; frame <= end; frame++) if (levels[frame] >= threshold) loud++;
-        return loud >= Math.Min(SustainLoud, end - index + 1);
+        return loud >= SustainLoud;
     }
 
     /// <summary>Collects frame levels while the WAV data is read once for validation.</summary>

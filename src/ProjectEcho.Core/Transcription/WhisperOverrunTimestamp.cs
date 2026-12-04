@@ -58,12 +58,17 @@ internal static class WhisperOverrunTimestamp
         recovered = source;
         if (!IsOverrun(source, durationMs) || source.StartMs >= durationMs || units is null) return false;
         var joined = new StringBuilder(); long last = source.StartMs!.Value; bool found = false;
-        // Units are the lexical tokens (control tokens left out); a character whisper.cpp split into byte tokens is one unit.
+        // Units are the lexical tokens (control tokens left out); a character whisper.cpp split into byte tokens is one
+        // unit, and each of its tokens must pass on its own.
         foreach (var unit in units)
         {
-            string part = unit.Text; long from = unit.FromMs, to = unit.ToMs;
-            if (part.Length == 0 || from < last || to <= from || to > durationMs) return false;
-            joined.Append(part); last = to; found = true;
+            if (unit.Text.Length == 0) return false;
+            foreach (var span in unit.Spans)
+            {
+                if (span.FromMs < last || span.ToMs <= span.FromMs || span.ToMs > durationMs) return false;
+                last = span.ToMs;
+            }
+            joined.Append(unit.Text); found = true;
             if (joined.Length > TranscriptFiles.MaximumSegmentCharacters) return false;
         }
         if (!found || joined.ToString() != text) return false;

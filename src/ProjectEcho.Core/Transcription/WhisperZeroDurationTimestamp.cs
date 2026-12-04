@@ -52,14 +52,20 @@ internal static class WhisperZeroDurationTimestamp
         recovered = source;
         if (!IsEligible(source, durationMs) || units is null) return false;
         var joined = new StringBuilder(); long first = -1, last = -1;
-        // Units are the lexical tokens (control tokens left out); a character whisper.cpp split into byte tokens is one unit.
+        // Units are the lexical tokens (control tokens left out); a character whisper.cpp split into byte tokens is one
+        // unit, and each of its tokens must pass on its own.
         foreach (var unit in units)
         {
-            string part = unit.Text; long from = unit.FromMs, to = unit.ToMs;
-            // Zero-length lexical tokens cannot supply a supported duration, including punctuation.
-            if (part.Length == 0 || from < 0 || to <= from || from < last || to > durationMs) return false;
-            if (first < 0) first = from;
-            last = to; joined.Append(part);
+            if (unit.Text.Length == 0) return false;
+            foreach (var span in unit.Spans)
+            {
+                long from = span.FromMs, to = span.ToMs;
+                // Zero-length lexical tokens cannot supply a supported duration, including punctuation.
+                if (from < 0 || to <= from || from < last || to > durationMs) return false;
+                if (first < 0) first = from;
+                last = to;
+            }
+            joined.Append(unit.Text);
             if (joined.Length > TranscriptFiles.MaximumSegmentCharacters) return false;
         }
         if (first < 0 || last <= first || joined.ToString() != text ||

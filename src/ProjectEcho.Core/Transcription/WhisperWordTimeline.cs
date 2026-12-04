@@ -13,30 +13,52 @@ namespace ProjectEcho.Core.Transcription;
 internal sealed record WhisperWord(string Text, int First, int Last, int CoreFirst, int CoreLast, long StartMs, long EndMs,
     long PunctuationEndMs, double? Probability, bool StartFromOnset);
 
-/// <summary>A raw segment with its words; <see cref="Words"/> is null when its tokens could not be read.</summary>
-internal sealed record WhisperTimedSegment(WhisperJsonSegment Raw, IReadOnlyList<WhisperWord>? Words, bool Dtw);
+/// <summary>
+/// A raw segment with its words; <see cref="Words"/> is null when the segment has no word times that could be checked
+/// (its tokens are missing, do not spell its text, or their times are not usable). <see cref="Cue"/> is the cue of the
+/// recognition's SRT it was checked against.
+/// </summary>
+internal sealed record WhisperTimedSegment(WhisperJsonSegment Raw, IReadOnlyList<WhisperWord>? Words, bool Dtw, TranscriptSegment Cue);
 
 /// <summary>
 /// Word times of one recognition run, shared by subtitle splitting and the word-level JSON (M3.3).
+/// The token JSON must match the run's SRT cue for cue (count, text, times), as the subtitles require; otherwise there
+/// are no word times at all. A segment has words only when its tokens spell its text and their times pass the checks
+/// below; its text is kept either way.
 /// With DTW, a token's DTW time is about where that token ends: a word ends at the DTW time of its last token (trailing
 /// punctuation does not extend it) and starts where the word before it ended; the first word of a segment starts no
-/// earlier than the segment. Without DTW the raw token offsets are used. Either way a start then moves later to the
-/// sound after a clear silence when the recognition audio was available (<see cref="SpeechEnergy"/>). Nothing is
-/// derived from text length, and words never overlap or go back in time.
+/// earlier than the segment, and when the segment starts at or after that word's end, the start is that end unless the
+/// audio finds the beginning after the word before (at most a second before the segment; a beginning found less than
+/// 100 ms into that second starts the word at the second's start). Without usable DTW the raw token offsets are used,
+/// and a token's own start is never looked before. Either way a start then moves later to the sound after a clear
+/// silence when the recognition audio was available (<see cref="SpeechEnergy"/>).
+/// Checks: DTW times never go back, lie within a second of the segment's raw times and inside the audio; token times are
+/// in order inside the segment (cues with unusable raw times: the subtitles' own-token recovery rule). A time up to
+/// 250 ms past the audio end is cut to it, as the final subtitle is. A segment that fails gives no words and does not
+/// affect later ones; words of a recovered cue do not bound the words after them either, and nor does a word that ends
+/// more than a second into the next segment (overlapping raw segments keep their own times, as their subtitles do; with
+/// token times or DTW alike, that segment's first word then starts as the first word of a run does). Every word time
+/// thus lies within a second of its own segment's raw times. Nothing is
+/// derived from text length, and within a segment words never overlap or go back in time. A word's probability is the
+/// mean of its tokens' when every one of them has a valid one.
 /// </summary>
 internal sealed class WhisperWordTimeline
 {
-    internal const string Policy = "m3.3-words-dtw-end-start-after-previous-word-audio-onset-v1";
+    internal const string Policy = "m3.3-words-checked-against-srt-dtw-end-start-after-previous-word-audio-onset-v4";
+    /// <summary>How far a DTW time may lie outside its segment's raw times (seen in real runs: up to 0.5 s past the end).</summary>
+    internal const long DtwSlackMs = 1000;
+    internal const string MismatchMessage = "这次识别的 token 输出（whisper-output.json）与字幕原稿对不上（段数、文字或时间不一致），没有可核对的词级时间。";
 
-    private WhisperWordTimeline(WhisperJsonResult json, IReadOnlyList<WhisperTimedSegment> segments, bool dtwRequested, bool onsetFromAudio)
+    private WhisperWordTimeline(WhisperJsonResult json, IReadOnlyList<WhisperTimedSegment> segments, bool dtwRequested, bool onsetFromAudio, long durationMs)
     {
-        Json = json; Segments = segments; DtwRequested = dtwRequested; OnsetFromAudio = onsetFromAudio;
+        Json = json; Segments = segments; DtwRequested = dtwRequested; OnsetFromAudio = onsetFromAudio; DurationMs = durationMs;
     }
 
     public WhisperJsonResult Json { get; }
     public IReadOnlyList<WhisperTimedSegment> Segments { get; }
     public bool DtwRequested { get; }
     public bool OnsetFromAudio { get; }
+    public long DurationMs { get; }
     public int WordCount => Segments.Sum(segment => segment.Words?.Count ?? 0);
     public int WordsWithOnset => Segments.Sum(segment => segment.Words?.Count(word => word.StartFromOnset) ?? 0);
     public int SegmentsWithoutWords => Segments.Count(segment => segment.Words is not { Count: > 0 });
@@ -52,46 +74,131 @@ internal sealed class WhisperWordTimeline
         }
     }
 
-    internal static WhisperWordTimeline Build(WhisperJsonResult json, bool useDtw, SpeechEnergy? energy, long durationMs, CancellationToken token)
+    /// <summary>
+    /// Builds the word times of a run from its token JSON and the cues of its SRT (as parsed for the import).
+    /// Throws <see cref="InvalidDataException"/> with <see cref="MismatchMessage"/> when the two do not correspond.
+    /// </summary>
+    internal static WhisperWordTimeline Build(WhisperJsonResult json, IReadOnlyList<TranscriptSegment> cues, bool useDtw, SpeechEnergy? energy,
+        long durationMs, CancellationToken token)
     {
+        // The correspondence the subtitles require before trusting any token time: one raw segment per cue, same text and times.
+        if (json.Segments.Count != cues.Count) throw new InvalidDataException(MismatchMessage);
+        for (int index = 0; index < cues.Count; index++)
+            if (json.Segments[index].Text.Trim() != cues[index].Text || json.Segments[index].FromMs != cues[index].StartMs ||
+                json.Segments[index].ToMs != cues[index].EndMs) throw new InvalidDataException(MismatchMessage);
         var segments = new List<WhisperTimedSegment>(json.Segments.Count);
-        long previousEnd = 0;
-        foreach (var raw in json.Segments)
+        long? carried = null; // where the last word of the last ordinary segment with words ended
+        for (int index = 0; index < cues.Count; index++)
         {
             token.ThrowIfCancellationRequested();
-            if (raw.Units is not { Count: > 0 } units) { segments.Add(new(raw, null, false)); continue; }
-            var groups = Group(units);
-            bool dtw = useDtw && groups.Count > 0 && groups.All(group => units[Core(units, group).Last].DtwMs is not null);
-            var words = new List<WhisperWord>(groups.Count);
-            for (int index = 0; index < groups.Count; index++)
-            {
-                var (first, last) = groups[index];
-                var (coreFirst, coreLast) = Core(units, groups[index]);
-                long end = dtw ? units[coreLast].DtwMs!.Value : units[coreLast].ToMs;
-                end = Math.Max(Math.Clamp(end, 0, durationMs), previousEnd);
-                long punctuationEnd = coreLast == last ? end :
-                    Math.Clamp(dtw ? units[last].DtwMs ?? end : units[last].ToMs, end, Math.Max(end, durationMs));
-                long windowStart = dtw
-                    ? index == 0 && raw.FromMs < end ? Math.Max(previousEnd, raw.FromMs) : previousEnd
-                    : Math.Max(previousEnd, units[coreFirst].FromMs);
-                windowStart = Math.Clamp(windowStart, 0, end);
-                long start = windowStart; bool onset = false;
-                if (energy?.FindOnset(windowStart, end) is long sound)
-                {
-                    long moved = Math.Max(windowStart, sound - SpeechEnergy.PrerollMs);
-                    if (moved > windowStart && moved < end) { start = moved; onset = true; }
-                }
-                double probabilitySum = 0; int probabilityCount = 0;
-                for (int unit = coreFirst; unit <= coreLast; unit++) { probabilitySum += units[unit].ProbabilitySum; probabilityCount += units[unit].ProbabilityCount; }
-                var text = new StringBuilder();
-                for (int unit = first; unit <= last; unit++) text.Append(units[unit].Text);
-                words.Add(new(text.ToString(), first, last, coreFirst, coreLast, start, end, punctuationEnd,
-                    probabilityCount == 0 ? null : probabilitySum / probabilityCount, onset));
-                previousEnd = end;
-            }
-            segments.Add(new(raw, words, dtw));
+            var raw = json.Segments[index]; var cue = cues[index];
+            var groups = raw.Units is { Count: > 0 } found ? Group(found) : [];
+            var evidence = Check(raw, cue, index, cues.Count, groups, useDtw, durationMs);
+            if (evidence == Evidence.None) { segments.Add(new(raw, null, false, cue)); continue; }
+            var words = Words(raw, groups, evidence, evidence == Evidence.Recovered ? null : carried, energy, durationMs);
+            segments.Add(new(raw, words, evidence == Evidence.Dtw, cue));
+            if (evidence != Evidence.Recovered) carried = words[^1].EndMs;
         }
-        return new(json, segments, useDtw, energy is not null);
+        return new(json, segments, useDtw, energy is not null, durationMs);
+    }
+
+    private enum Evidence { None, Dtw, Tokens, Recovered }
+
+    // Which times of this segment can be checked: DTW, the raw token offsets, the subtitles' recovery of a cue whose own
+    // times are unusable, or none.
+    private static Evidence Check(WhisperJsonSegment raw, TranscriptSegment cue, int index, int count, List<(int First, int Last)> groups,
+        bool useDtw, long durationMs)
+    {
+        if (raw.Units is not { Count: > 0 } units || groups.Count == 0 || !WhisperTokenJson.Spells(units, raw.Text)) return Evidence.None;
+        if (WhisperOverrunTimestamp.RequiresNormalization(cue, index, count, durationMs))
+            return WhisperOverrunTimestamp.TryRecover(cue, raw.Text, units, durationMs, out _) ? Evidence.Recovered : Evidence.None;
+        if (WhisperZeroDurationTimestamp.IsEligible(cue, durationMs))
+            return WhisperZeroDurationTimestamp.TryRecover(cue, raw.Text, units, durationMs, out _) ? Evidence.Recovered : Evidence.None;
+        if (cue.StartMs is not long from || cue.EndMs is not long to || to <= from) return Evidence.None;
+        long limit = durationMs + WhisperTimestampBoundary.MaximumOverrunMs;
+        if (useDtw && groups.All(group => units[Core(units, group).Last].DtwMs is not null) && DtwFits(units, from, to, limit)) return Evidence.Dtw;
+        // The token rule of the subtitles: every token in order, inside the cue and the audio.
+        long last = from;
+        foreach (var unit in units)
+            foreach (var span in unit.Spans)
+            {
+                if (span.FromMs < last || span.ToMs < span.FromMs || span.ToMs > to || span.ToMs > limit) return Evidence.None;
+                last = span.ToMs;
+            }
+        return Evidence.Tokens;
+    }
+
+    // Every DTW time of the segment (each joined byte token too): never going back, within a second of the raw times, inside the audio.
+    private static bool DtwFits(IReadOnlyList<WhisperTokenUnit> units, long from, long to, long limit)
+    {
+        long previous = long.MinValue;
+        foreach (var unit in units)
+            foreach (var span in unit.Spans)
+            {
+                if (span.DtwMs is not long time) continue;
+                if (time < previous || time < from - DtwSlackMs || time > to + DtwSlackMs || time > limit) return false;
+                previous = time;
+            }
+        return true;
+    }
+
+    private static List<WhisperWord> Words(WhisperJsonSegment raw, List<(int First, int Last)> groups, Evidence evidence, long? carried,
+        SpeechEnergy? energy, long durationMs)
+    {
+        var units = raw.Units!; bool dtw = evidence == Evidence.Dtw;
+        // A word's own end: the DTW time of its last token, or that token's end; the checks keep them in order in a segment.
+        long OwnEnd((int First, int Last) group) =>
+            Math.Min(dtw ? units[Core(units, group).Last].DtwMs!.Value : units[Core(units, group).Last].ToMs, durationMs);
+        // The word before bounds this segment up to a second into it (a DTW end may lie that far past its own segment). A
+        // word before that ends later means the raw segments overlap: they contradict each other, and this segment keeps its
+        // own checked times (as its subtitle does), whether or not its first word ends after that word: a token's own start
+        // is evidence that the bound would erase, and with DTW the first word then starts as the first word of a run does.
+        if (carried > raw.FromMs + DtwSlackMs) carried = null;
+        var words = new List<WhisperWord>(groups.Count);
+        for (int index = 0; index < groups.Count; index++)
+        {
+            var (first, last) = groups[index];
+            var (coreFirst, coreLast) = Core(units, groups[index]);
+            // Where the word before ended: in this segment, or the carried end of the segment before.
+            long? before = index > 0 ? words[^1].EndMs : carried;
+            long end = Math.Max(OwnEnd(groups[index]), before ?? 0);
+            long punctuationEnd = coreLast == last ? end :
+                Math.Clamp(dtw ? units[last].DtwMs ?? end : units[last].ToMs, end, Math.Max(end, durationMs));
+            // The earliest start the evidence allows: the end of the word before and the word's own first token (token
+            // times), or for a segment's first word the segment's own start (DTW).
+            long own = !dtw ? units[coreFirst].FromMs : index > 0 ? before!.Value : raw.FromMs;
+            long floor = Math.Max(before ?? own, own);
+            long start = Math.Min(floor, end);
+            // The audio moves a start later from the floor. Only DTW leaves a word without a start of its own: a segment
+            // that starts at or after its first word's DTW end contradicts it, and then the audio may look from the end of
+            // the word before, at most a second before the segment (as far as DTW may lie outside it); without a beginning
+            // found there the word starts at its end (neither its segment's start nor the pause before it is used). A
+            // token's own start is always the lower bound.
+            long from = floor < end ? floor
+                : dtw && index == 0 && before is long previous && previous < end ? Math.Max(previous, raw.FromMs - DtwSlackMs) : end;
+            // Sound right at the start of the range can be the tail of the word before only when the range begins less
+            // than a clear silence (240 ms) after that word's end; with no word before, or later, it is this word's own.
+            bool afterWord = before is long ended && from - ended < SpeechEnergy.MinimumSilenceFrames * SpeechEnergy.FrameMs;
+            bool onset = false;
+            if (energy?.FindOnset(from, end, afterWord) is long sound)
+            {
+                // A start the sound moves: before the end and not the start already there. In the DTW contradiction the
+                // start is otherwise the end, so the bottom of the range counts too (a beginning less than 100 ms into it).
+                long moved = Math.Max(from, sound - SpeechEnergy.PrerollMs);
+                if (moved < end && moved != start) { start = moved; onset = true; }
+            }
+            // openai-whisper's word probability, the mean over the word's tokens; only when every one of them had one.
+            double probabilitySum = 0; int probabilityCount = 0, tokenCount = 0;
+            for (int unit = coreFirst; unit <= coreLast; unit++)
+            {
+                probabilitySum += units[unit].ProbabilitySum; probabilityCount += units[unit].ProbabilityCount; tokenCount += units[unit].Spans.Count;
+            }
+            var text = new StringBuilder();
+            for (int unit = first; unit <= last; unit++) text.Append(units[unit].Text);
+            words.Add(new(text.ToString(), first, last, coreFirst, coreLast, start, end, punctuationEnd,
+                probabilityCount > 0 && probabilityCount == tokenCount ? probabilitySum / probabilityCount : null, onset));
+        }
+        return words;
     }
 
     // Units without letters, digits or ideographs (spaces, punctuation) do not time a word.
@@ -216,7 +323,9 @@ internal sealed class WhisperWordTimeline
 /// The word-level JSON of one recognition run (M3.3), in openai-whisper's word-timestamp layout: segments[] with
 /// id/start/end/text and words[] with word/start/end/probability, in seconds of the full meeting timeline, plus a
 /// "projectecho" block that says where the times come from. It always describes the original recognition, never an
-/// edited subtitle.
+/// edited subtitle, and has every segment of it: a segment without checked word times has an empty words[] and keeps
+/// its raw start/end only when they are an interval inside the audio (the final one may end up to 250 ms late and is
+/// cut to the audio end, as its subtitle is); otherwise start and end are null, like an untimed subtitle.
 /// </summary>
 internal static class WhisperWordDocument
 {
@@ -226,6 +335,19 @@ internal static class WhisperWordDocument
     internal sealed record Metadata(string MeetingId, string RevisionId, string? Attempt, string? Model, string? ConfiguredLanguage, string? DtwPreset,
         bool RebuiltLater);
 
+    /// <summary>The raw times of a segment without words, when they can be replayed; null otherwise.</summary>
+    internal static (long Start, long End)? RawInterval(WhisperTimedSegment segment, bool final, long durationMs)
+    {
+        long from = segment.Raw.FromMs, to = segment.Raw.ToMs;
+        if (from < 0 || to <= from || from >= durationMs) return null;
+        if (to <= durationMs) return (from, to);
+        return final && to - durationMs <= WhisperTimestampBoundary.MaximumOverrunMs ? (from, durationMs) : null;
+    }
+
+    internal static int SegmentsWithoutTimes(WhisperWordTimeline timeline) =>
+        timeline.Segments.Where((segment, index) => segment.Words is not { Count: > 0 } &&
+            RawInterval(segment, index == timeline.Segments.Count - 1, timeline.DurationMs) is null).Count();
+
     internal static byte[] Write(WhisperWordTimeline timeline, Metadata metadata)
     {
         using var stream = new MemoryStream();
@@ -234,14 +356,15 @@ internal static class WhisperWordDocument
             writer.WriteStartObject();
             writer.WriteString("text", string.Concat(timeline.Segments.Select(segment => segment.Raw.Text)));
             writer.WriteStartArray("segments");
-            int id = 0;
-            foreach (var segment in timeline.Segments)
+            for (int id = 0; id < timeline.Segments.Count; id++)
             {
+                var segment = timeline.Segments[id];
                 var words = segment.Words ?? [];
                 writer.WriteStartObject();
-                writer.WriteNumber("id", id++);
-                writer.WriteNumber("start", Seconds(words.Count > 0 ? words[0].StartMs : segment.Raw.FromMs));
-                writer.WriteNumber("end", Seconds(words.Count > 0 ? words[^1].EndMs : segment.Raw.ToMs));
+                writer.WriteNumber("id", id);
+                var interval = words.Count > 0 ? (words[0].StartMs, words[^1].EndMs) : RawInterval(segment, id == timeline.Segments.Count - 1, timeline.DurationMs);
+                if (interval is { } times) { writer.WriteNumber("start", Seconds(times.Item1)); writer.WriteNumber("end", Seconds(times.Item2)); }
+                else { writer.WriteNull("start"); writer.WriteNull("end"); }
                 writer.WriteString("text", segment.Raw.Text);
                 writer.WriteStartArray("words");
                 foreach (var word in words)
@@ -250,7 +373,7 @@ internal static class WhisperWordDocument
                     writer.WriteString("word", word.Text);
                     writer.WriteNumber("start", Seconds(word.StartMs));
                     writer.WriteNumber("end", Seconds(word.EndMs));
-                    if (word.Probability is double probability) writer.WriteNumber("probability", Math.Round((decimal)probability, 4));
+                    if (word.Probability is double probability and >= 0 and <= 1) writer.WriteNumber("probability", Math.Round((decimal)probability, 4));
                     else writer.WriteNull("probability");
                     writer.WriteEndObject();
                 }
@@ -277,6 +400,7 @@ internal static class WhisperWordDocument
             writer.WriteNumber("wordsStartingAtSpeechOnset", timeline.WordsWithOnset);
             writer.WriteNumber("segmentsWithoutDtw", timeline.SegmentsWithoutDtw);
             writer.WriteNumber("segmentsWithoutWords", timeline.SegmentsWithoutWords);
+            writer.WriteNumber("segmentsWithoutTimes", SegmentsWithoutTimes(timeline));
             writer.WriteString("policy", WhisperWordTimeline.Policy);
             writer.WriteEndObject();
             writer.WriteEndObject();

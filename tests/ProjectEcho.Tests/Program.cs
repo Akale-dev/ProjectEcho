@@ -480,6 +480,8 @@ Run("S01-SYNTH missing PID and changed start time rejected without audio access"
     Throws<InvalidOperationException>(() => SourceDiscovery.ValidateSource(new(absent, absent, "synthetic", "synthetic", "synthetic", "synthetic")));
 });
 
+// A development filter that matches nothing is a failed run, not an empty success.
+string? testFilter = Environment.GetEnvironmentVariable("PROJECTECHO_TEST_FILTER") is { Length: > 0 } chosenFilter ? chosenFilter : null;
 var summary = new
 {
     isSynthetic = true,
@@ -488,14 +490,17 @@ var summary = new
     os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
     architecture = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
     runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+    filter = testFilter,
     passed = results.Count(r => r.Passed),
     failed = results.Count(r => !r.Passed),
     tests = results
 };
 File.WriteAllText(Path.Combine(output, "results.json"), JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine($"Synthetic tests: {summary.passed} passed, {summary.failed} failed. No hardware capture performed.");
+if (testFilter is not null) Console.WriteLine($"PROJECTECHO_TEST_FILTER={testFilter} (development run, not a full regression).");
+if (results.Count == 0) Console.Error.WriteLine("No test ran" + (testFilter is null ? "." : $": PROJECTECHO_TEST_FILTER={testFilter} matched nothing."));
 Console.WriteLine($"Evidence: {output}");
-return summary.failed == 0 ? 0 : 1;
+return summary.failed == 0 && results.Count > 0 ? 0 : 1;
 
 void Run(string name, Action action)
 {
